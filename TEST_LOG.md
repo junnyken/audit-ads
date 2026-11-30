@@ -4120,3 +4120,41 @@ User requested two narrow source fixes; no commit/push/deploy/restart, provider 
 - Initial npx attempt failed EROFS writing /home/coder/.npm cache; used existing /tmp/p1-frontend/node_modules through a temporary workspace symlink, without dependency/lockfile changes. Removed symlink after checks.
 
 No live/browser/provider verification. Reported shell Suspense fallback, frontend TCP ~70ms followed by TLS 8s timeout, backend readiness ~150ms then 15.5s, and hosting lookup returning zero apps are supplied investigation evidence, not independently re-measured here. These fixes neither establish the incident root cause nor claim to fix TLS. Main must validate isolated PostgreSQL behavior/performance and handle any release and infrastructure investigation separately.
+
+## 2026-11-30 — readiness consistency repair, offline only
+
+Audit/spec: `docs/AUDIT_BEFORE_BUILD_READINESS_CONSISTENCY.md`. Confirmed stale stored
+summary, stored pre-filter on board, and evidence flush from detail persist=False.
+Repaired with shared current read-only evaluation, scoped UUID-keyset batches and pure
+evidence projection. No readiness rule changes, migrations, provider calls or runtime writes.
+
+Commands run from this checkout (pytest from backend):
+
+```sh
+PYTHONPATH=app:tests:. /tmp/adsops-verify-20261128/bin/python -m pytest --noconftest tests/test_readiness_consistency_offline.py tests/test_readiness_engine.py -q -o addopts=''
+# 34 passed in 8.63s (9 new offline cases, 25 existing engine cases)
+```
+
+New tests use their own in-memory SQLite engine and explicit relevant table creation,
+never root conftest or a configured database. Cover stale stored state, summary/board
+filter agreement, visibility/empty visibility/cross-workspace/archive, limit after
+computed filtering (including a match in batch 2), deterministic order, all 401 accounts
+in summary, evidence/manual-review aging, read-only SQL/unchanged ORM/audit mock,
+foreign/archived events, invalid status 422 and denied context 401. The 401 check uses
+a denied dependency; it does not verify real authentication/membership resolution.
+Measured 14 SELECTs for a 401-account summary without checklist rows: three batches
+of four SELECTs, terminal scan and archive count. Evidence adds one bulk SELECT per
+nonempty checklist batch; no account-by-account evidence query.
+
+First regression run: 2 failed, 4 passed because the helper's fixed September review
+date correctly aged to not_ready; fixtures now use current review time. Final result above.
+First patch helper invocation failed (`python` absent); rerun with the named interpreter.
+
+Frontend build attempted: `cd frontend && npm run build` → exit 127, `tsc: not found`;
+no local node_modules, no dependency install/network authorized. Frontend build is NOT
+verified. PostgreSQL API/auth/integration suite and runtime behavior are unrun; main
+must validate these gates. No live spend diagnosis or credential conclusion was made.
+
+Final local static checks (exit 0):
+`/tmp/adsops-verify-20261128/bin/python -m ruff check backend/app/services/checklist.py backend/app/services/rollup.py backend/app/api/v1/routers/readiness.py backend/tests/test_readiness_consistency_offline.py`,
+`/tmp/adsops-verify-20261128/bin/python -m compileall -q backend/app`, and `git diff --check`.

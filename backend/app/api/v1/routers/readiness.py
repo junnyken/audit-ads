@@ -3,7 +3,6 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-import sqlalchemy as sa
 from fastapi import APIRouter, Query
 
 from app.api.deps import Ctx, WriteCtx
@@ -46,7 +45,7 @@ def readiness_summary(ctx: Ctx) -> s.ReadinessSummaryOut:
 @router.get("/ad-accounts/readiness/board")
 def readiness_board(
     ctx: Ctx,
-    readiness_status: str | None = None,
+    readiness_status: ReadinessStatus | None = None,
     page_size: int = Query(200, ge=1, le=500),
 ) -> dict[str, Any]:
     """Cross-account readiness view, grouped by the reason holding accounts back.
@@ -54,18 +53,19 @@ def readiness_board(
     Read-only by design: A1 §G.6 forbids a mass "mark complete" action, so this endpoint
     exposes no mutation.
     """
-    stmt = sa.select(AdAccount).where(
-        AdAccount.workspace_id == ctx.workspace_id, AdAccount.archived_at.is_(None)
-    )
-    visible = ctx.visible_ad_account_ids()
-    if visible is not None:
-        stmt = stmt.where(AdAccount.id.in_(visible))
-    if readiness_status:
-        stmt = stmt.where(AdAccount.readiness_status == ReadinessStatus(readiness_status))
-    accounts = list(ctx.session.execute(stmt.limit(page_size)).scalars().all())
-
     rollup = ReadinessRollupService(ctx.session, ctx.workspace_id, ctx.audit)
-    evaluations = rollup.evaluate_many(accounts)
+    accounts = []
+    evaluations = {}
+    for batch, results in rollup.current_batches(visible_ids=ctx.visible_ad_account_ids()):
+        for account in batch:
+            result = results[str(account.id)]
+            if readiness_status is None or result.readiness_status == readiness_status.value:
+                accounts.append(account)
+                evaluations[str(account.id)] = result
+                if len(accounts) == page_size:
+                    break
+        if len(accounts) == page_size:
+            break
 
     rows: list[dict[str, Any]] = []
     groups: dict[str, dict[str, Any]] = {}

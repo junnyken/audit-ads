@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import sqlalchemy as sa
@@ -25,9 +26,10 @@ from app.models.entities import (
     PersonalAccountBusinessLink,
     PersonalAccountReference,
     ReadinessChecklistItem,
+    ReadinessEvidence,
 )
 from app.services.audit import AuditLogService
-from app.services.checklist import ReadinessChecklistService
+from app.services.checklist import ReadinessChecklistService, resolve_evidence_status
 from app.services.links import gather_link_facts
 from app.services.readiness import AccountLinkFacts, ReadinessResult, evaluate_readiness
 
@@ -42,6 +44,8 @@ class ReadinessRollupService:
         self.checklists = ReadinessChecklistService(session, workspace_id, audit)
 
     def evaluate(self, account: AdAccount, *, persist: bool = True) -> ReadinessResult:
+        if not persist:
+            return self.evaluate_many([account])[str(account.id)]
         items = self.checklists.list_items(account.id)
         for item in items:
             self.checklists.recompute_evidence_status(item)
@@ -81,26 +85,39 @@ class ReadinessRollupService:
                 )
         return result
 
+    def current_batches(self, *, visible_ids: set[uuid.UUID] | None = None):
+        """All visible active accounts, UUID ordered, bounded facts per batch."""
+        now = datetime.now(UTC)
+        cursor = None
+        while True:
+            stmt = sa.select(AdAccount).where(
+                AdAccount.workspace_id == self.workspace_id,
+                AdAccount.archived_at.is_(None),
+            )
+            if visible_ids is not None:
+                stmt = stmt.where(AdAccount.id.in_(visible_ids))
+            if cursor is not None:
+                stmt = stmt.where(AdAccount.id > cursor)
+            accounts = list(self.session.execute(stmt.order_by(AdAccount.id).limit(200)).scalars())
+            if not accounts:
+                break
+            yield accounts, self.evaluate_many(accounts, now=now)
+            cursor = accounts[-1].id
+
     def summary(self, *, visible_ids: set[uuid.UUID] | None = None) -> dict[str, int]:
-        stmt = sa.select(AdAccount.readiness_status, AdAccount.archived_at, sa.func.count()).where(
-            AdAccount.workspace_id == self.workspace_id
+        counts = {status.value: 0 for status in ReadinessStatus}
+        counts["total_active"] = 0
+        for accounts, evaluations in self.current_batches(visible_ids=visible_ids):
+            counts["total_active"] += len(accounts)
+            for result in evaluations.values():
+                counts[result.readiness_status] += 1
+        stmt = sa.select(sa.func.count()).select_from(AdAccount).where(
+            AdAccount.workspace_id == self.workspace_id,
+            AdAccount.archived_at.is_not(None),
         )
         if visible_ids is not None:
             stmt = stmt.where(AdAccount.id.in_(visible_ids))
-        rows = self.session.execute(
-            stmt.group_by(AdAccount.readiness_status, AdAccount.archived_at)
-        ).all()
-        counts = {status.value: 0 for status in ReadinessStatus}
-        archived = 0
-        total_active = 0
-        for readiness_status, archived_at, count in rows:
-            if archived_at is not None:
-                archived += count
-                continue
-            counts[readiness_status.value] += count
-            total_active += count
-        counts["archived"] = archived
-        counts["total_active"] = total_active
+        counts["archived"] = self.session.scalar(stmt)
         return counts
 
     def inventory_summary(self, *, visible_ids: set[uuid.UUID] | None = None) -> dict[str, Any]:
@@ -260,29 +277,50 @@ class ReadinessRollupService:
             },
         }
 
-    def evaluate_many(self, accounts: list[AdAccount]) -> dict[str, ReadinessResult]:
-        """Evaluate a page of accounts with three bulk queries instead of three per account.
+    def evaluate_many(self, accounts: list[AdAccount], *, now: datetime | None = None) -> dict[str, ReadinessResult]:
+        """Evaluate accounts with at most four bulk queries, including current evidence.
 
         This path is read-only: it never persists, so a list request cannot rewrite stored
         readiness as a side effect of being viewed.
         """
         if not accounts:
             return {}
+        now = now or datetime.now(UTC)
         ids = [account.id for account in accounts]
 
         items_by_account: dict[uuid.UUID, list] = {account_id: [] for account_id in ids}
         for item in self.session.execute(
             sa.select(ReadinessChecklistItem).where(
                 ReadinessChecklistItem.ad_account_id.in_(ids),
+                ReadinessChecklistItem.workspace_id == self.workspace_id,
                 ReadinessChecklistItem.archived_at.is_(None),
             )
         ).scalars().all():
             items_by_account[item.ad_account_id].append(item)
 
+        items = [item for rows in items_by_account.values() for item in rows]
+        evidence_by_item = {item.id: [] for item in items}
+        if items:
+            for row in self.session.execute(sa.select(ReadinessEvidence).where(
+                ReadinessEvidence.checklist_item_id.in_(evidence_by_item),
+                ReadinessEvidence.workspace_id == self.workspace_id,
+                ReadinessEvidence.archived_at.is_(None),
+            )).scalars():
+                evidence_by_item[row.checklist_item_id].append(row)
+        # Detached projections: resolving time-sensitive evidence must never dirty ORM rows.
+        for account_id, rows in items_by_account.items():
+            items_by_account[account_id] = [
+                SimpleNamespace(**{
+                    **{column.key: getattr(item, column.key) for column in item.__table__.columns},
+                    "evidence_status": resolve_evidence_status(evidence_by_item[item.id], now=now),
+                }) for item in rows
+            ]
+
         events_by_account: dict[uuid.UUID, list] = {account_id: [] for account_id in ids}
         for event in self.session.execute(
             sa.select(AccountEvent).where(
-                AccountEvent.ad_account_id.in_(ids), AccountEvent.archived_at.is_(None)
+                AccountEvent.ad_account_id.in_(ids), AccountEvent.archived_at.is_(None),
+                AccountEvent.workspace_id == self.workspace_id,
             )
         ).scalars().all():
             events_by_account[event.ad_account_id].append(event)
@@ -290,7 +328,8 @@ class ReadinessRollupService:
         links_by_account: dict[uuid.UUID, set] = {account_id: set() for account_id in ids}
         for account_id, asset_type in self.session.execute(
             sa.select(AccountAssetLink.ad_account_id, AccountAssetLink.asset_type).where(
-                AccountAssetLink.ad_account_id.in_(ids), AccountAssetLink.unlinked_at.is_(None)
+                AccountAssetLink.ad_account_id.in_(ids), AccountAssetLink.unlinked_at.is_(None),
+                AccountAssetLink.workspace_id == self.workspace_id,
             )
         ).all():
             links_by_account[account_id].add(asset_type)
@@ -310,5 +349,6 @@ class ReadinessRollupService:
                 items_by_account.get(account.id, []),
                 events_by_account.get(account.id, []),
                 facts,
+                now=now,
             )
         return results

@@ -1403,3 +1403,16 @@ Existing compose sweep cadences remain 0/off and reader credentials empty by def
 ## Browser read lifecycle — READ_RESILIENCE, 2026-11-30
 
 No endpoint, payload or server error contract changes. `api.get` defaults to a 30,000ms deadline including body parsing and accepts the existing `timeoutMs` override and external AbortSignal. Deadline expiry uses the existing `TimeoutError` DOMException; cancellation uses `AbortError`. Existing UI error/i18n paths remain unchanged. POST/PATCH/PUT/DELETE retain their existing behavior; no mutation auto-retry was added.
+
+### Current readiness semantics — 2026-11-30
+
+`GET /ad-accounts/readiness/summary` counts current computed readiness over all visible
+active accounts, without a page cap; `archived` counts only visible archived accounts.
+Existing response fields and inventory semantics are unchanged.
+`GET /ad-accounts/readiness/board` accepts optional `readiness_status` from the existing
+readiness enum (invalid values, including empty string, return HTTP 422); `page_size`
+defaults to 200, range 1–500. Filtering uses current computed results before the limit;
+rows use ascending UUID order. Reason groups describe returned rows only. Summary, board
+and detail reads never persist computed status, initialize items or update evidence/audit.
+Evidence age is evaluated at read time; unknown remains unknown. Across separate requests,
+concurrent edits and time aging may change counts.

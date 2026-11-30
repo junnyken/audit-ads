@@ -1245,3 +1245,17 @@ not proof a send failed; this is bounded isolation, not exactly-once delivery.
 ## READ_RESILIENCE — 2026-11-30
 
 The existing API client's full-operation abort race now defaults GET reads to 30s, with explicit timeout overrides and external signal cleanup. Overview and both spend-summary consumers forward query signals. Discovery reads inherit the deadline but their cancellation wiring is unchanged. Early-risk uses row_number partitioned by account, ordered observed_at DESC then id DESC, after the same workspace/account/succeeded/non-archived filters; the outer ORM select returns rank 1 only. Result transfer/materialization is bounded by requested account count; database history scanning/sorting cost remains unmeasured. No index/schema change.
+
+### Readiness read path consistency — 2026-11-30
+
+`ReadinessRollupService.current_batches` keyset-scans visible active accounts by UUID
+in batches of 200 with a single evaluation timestamp per scan. Summary consumes every
+batch and counts scoped archived accounts separately; board filters computed results
+before taking its page. `evaluate_many` loads checklist, evidence, events and active
+links in at most four bulk queries, with workspace predicates. Evidence precedence is
+shared with mutation recomputation but applied to detached item projections on reads.
+`evaluate(persist=False)` delegates to that read path; mutation persistence remains explicit.
+The summary shape and inventory semantics are unchanged. Exact evaluation still costs
+O(visible accounts + their facts); one account can have unbounded evidence/events, and
+large visibility sets still produce large IN predicates. Separate requests do not share
+a transaction snapshot, so concurrent changes/time boundaries can change results.

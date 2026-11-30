@@ -23,6 +23,30 @@ from app.services.base import snapshot
 from app.services.checklist_config import DEFAULT_CHECKLIST, DEFAULT_CHECKLIST_BY_KEY
 
 
+def resolve_evidence_status(rows, *, now: datetime) -> EvidenceStatus:
+    statuses = set()
+    for row in rows:
+        status = row.status
+        expires_at = row.expires_at
+        if expires_at is not None and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if status == EvidenceStatus.VERIFIED and expires_at is not None and expires_at <= now:
+            status = EvidenceStatus.EXPIRED
+        statuses.add(status)
+
+    if EvidenceStatus.REJECTED in statuses:
+        resolved = EvidenceStatus.REJECTED
+    elif EvidenceStatus.EXPIRED in statuses and EvidenceStatus.VERIFIED not in statuses:
+        resolved = EvidenceStatus.EXPIRED
+    elif EvidenceStatus.VERIFIED in statuses:
+        resolved = EvidenceStatus.VERIFIED
+    elif EvidenceStatus.PROVIDED in statuses:
+        resolved = EvidenceStatus.PROVIDED
+    else:
+        resolved = EvidenceStatus.MISSING
+    return resolved
+
+
 class ReadinessChecklistService:
     def __init__(self, session: Session, workspace_id: uuid.UUID, audit: AuditLogService) -> None:
         self.session = session
@@ -138,26 +162,7 @@ class ReadinessChecklistService:
                 )
             ).scalars().all()
         )
-        statuses = set()
-        for row in rows:
-            status = row.status
-            expires_at = row.expires_at
-            if expires_at is not None and expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=UTC)
-            if status == EvidenceStatus.VERIFIED and expires_at is not None and expires_at <= now:
-                status = EvidenceStatus.EXPIRED
-            statuses.add(status)
-
-        if EvidenceStatus.REJECTED in statuses:
-            resolved = EvidenceStatus.REJECTED
-        elif EvidenceStatus.EXPIRED in statuses and EvidenceStatus.VERIFIED not in statuses:
-            resolved = EvidenceStatus.EXPIRED
-        elif EvidenceStatus.VERIFIED in statuses:
-            resolved = EvidenceStatus.VERIFIED
-        elif EvidenceStatus.PROVIDED in statuses:
-            resolved = EvidenceStatus.PROVIDED
-        else:
-            resolved = EvidenceStatus.MISSING
+        resolved = resolve_evidence_status(rows, now=now)
 
         if resolved != item.evidence_status:
             item.evidence_status = resolved
