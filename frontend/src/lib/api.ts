@@ -62,7 +62,9 @@ interface RequestOptions {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>, options?: RequestOptions): Promise<T> {
-  const controller = options ? new AbortController() : undefined
+  // A read may stall before headers or while consuming JSON. Writes retain their existing behavior.
+  const timeoutMs = options?.timeoutMs ?? (method === 'GET' ? 30_000 : undefined)
+  const controller = method === 'GET' || options ? new AbortController() : undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let onAbort: (() => void) | undefined
   const operation = async (): Promise<T> => {
@@ -102,16 +104,21 @@ async function request<T>(method: string, path: string, body?: unknown, headers?
     }
     options?.signal?.addEventListener('abort', onAbort, { once: true })
     if (options?.signal?.aborted) onAbort()
-    if (options?.timeoutMs !== undefined) {
+    if (timeoutMs !== undefined) {
       timer = setTimeout(() => {
         controller.abort()
         reject(new DOMException('Request timed out', 'TimeoutError'))
-      }, options.timeoutMs)
+      }, timeoutMs)
     }
   })
   try {
     // Race the complete operation: fetch and response body may each stall.
-    return await Promise.race([operation(), cancelled])
+    return await Promise.race([
+      controller.signal.aborted
+        ? Promise.reject(new DOMException('Request aborted', 'AbortError'))
+        : operation(),
+      cancelled,
+    ])
   } finally {
     clearTimeout(timer)
     if (onAbort) options?.signal?.removeEventListener('abort', onAbort)

@@ -127,25 +127,31 @@ def _latest_succeeded_observations(
 ) -> dict[uuid.UUID, AdAccountSpendObservation]:
     if not account_ids:
         return {}
-    rows = (
-        session.execute(
-            sa.select(AdAccountSpendObservation)
-            .where(
-                AdAccountSpendObservation.workspace_id == workspace_id,
-                AdAccountSpendObservation.ad_account_id.in_(account_ids),
-                AdAccountSpendObservation.status == SpendObservationStatus.SUCCEEDED,
-                AdAccountSpendObservation.archived_at.is_(None),
-            )
-            .order_by(AdAccountSpendObservation.observed_at.desc(), AdAccountSpendObservation.id.desc())
+    ranked = (
+        sa.select(
+            AdAccountSpendObservation.id.label("observation_id"),
+            sa.func.row_number().over(
+                partition_by=AdAccountSpendObservation.ad_account_id,
+                order_by=(
+                    AdAccountSpendObservation.observed_at.desc(),
+                    AdAccountSpendObservation.id.desc(),
+                ),
+            ).label("latest_rank"),
         )
-        .scalars()
-        .all()
+        .where(
+            AdAccountSpendObservation.workspace_id == workspace_id,
+            AdAccountSpendObservation.ad_account_id.in_(account_ids),
+            AdAccountSpendObservation.status == SpendObservationStatus.SUCCEEDED,
+            AdAccountSpendObservation.archived_at.is_(None),
+        )
+        .subquery()
     )
-    out: dict[uuid.UUID, AdAccountSpendObservation] = {}
-    for row in rows:
-        if row.ad_account_id not in out:
-            out[row.ad_account_id] = row
-    return out
+    rows = session.scalars(
+        sa.select(AdAccountSpendObservation)
+        .join(ranked, ranked.c.observation_id == AdAccountSpendObservation.id)
+        .where(ranked.c.latest_rank == 1)
+    ).all()
+    return {row.ad_account_id: row for row in rows}
 
 
 def _reconcile_early_risk_alerts(

@@ -4107,3 +4107,16 @@ branch remains review/web-read-sync-20261128 and HEAD unchanged. Pre-existing .v
 security files preserved. needs_main_action: review/integrate into a writable Git
 checkout and run PG concurrency/integration checks in an approved isolated CI DB;
 no production action authorized by this patch task.
+
+## READ_RESILIENCE — 2026-11-30, offline source checks
+
+User requested two narrow source fixes; no commit/push/deploy/restart, provider calls, live/shared DB, migration or stack creation. Baseline HEAD 80cd90a; unrelated .vibe changes preserved.
+
+- `/tmp/adsops-verify-20261128/bin/python -m pytest --noconftest backend/tests/offline/test_early_risk_latest_contract.py -q`: **2 passed**. PostgreSQL-dialect compilation/session contracts check tie ordering, pre-ranking workspace/account/status/archive filtering, rank=1 and empty-input no-query. This is not PostgreSQL execution, fixture integration, EXPLAIN or measured speedup. Root DB-resetting conftest was not loaded; SQLite was not used.
+- Frontend `./node_modules/.bin/vitest run src/test/api-read-resilience.test.ts src/test/api-headers.test.ts`: **8 passed**, no unhandled-rejection warnings. Covers stalled headers/body at default deadline, 60s explicit override, cancellation including pre-aborted signals, timer/listener cleanup, unchanged write signal behavior, headers and independent TanStack query success during cancellation. Rejection handlers attach before fake-clock advances.
+- `/tmp/adsops-verify-20261128/bin/python -m ruff check backend/app/services/early_risk_detector.py backend/tests/offline/test_early_risk_latest_contract.py`: **passed** after adding strict=True to test zip.
+- Frontend targeted ESLint on api.ts, Overview.tsx, SpendSummaryCard.tsx, PlatformStatusSummaryCard.tsx and api-read-resilience.test.ts: **passed**.
+- Frontend `npm run typecheck` (`tsc -b`): **passed**, exit 0.
+- Initial npx attempt failed EROFS writing /home/coder/.npm cache; used existing /tmp/p1-frontend/node_modules through a temporary workspace symlink, without dependency/lockfile changes. Removed symlink after checks.
+
+No live/browser/provider verification. Reported shell Suspense fallback, frontend TCP ~70ms followed by TLS 8s timeout, backend readiness ~150ms then 15.5s, and hosting lookup returning zero apps are supplied investigation evidence, not independently re-measured here. These fixes neither establish the incident root cause nor claim to fix TLS. Main must validate isolated PostgreSQL behavior/performance and handle any release and infrastructure investigation separately.

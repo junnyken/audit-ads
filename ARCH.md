@@ -1241,3 +1241,7 @@ No service-internal commit was added; owner HTTP dispatch keeps its request boun
 No schema/protocol change. A crash/flush/commit error after provider acceptance can
 still cause retries/duplicates, including within a workspace batch. Lease expiry is
 not proof a send failed; this is bounded isolation, not exactly-once delivery.
+
+## READ_RESILIENCE — 2026-11-30
+
+The existing API client's full-operation abort race now defaults GET reads to 30s, with explicit timeout overrides and external signal cleanup. Overview and both spend-summary consumers forward query signals. Discovery reads inherit the deadline but their cancellation wiring is unchanged. Early-risk uses row_number partitioned by account, ordered observed_at DESC then id DESC, after the same workspace/account/succeeded/non-archived filters; the outer ORM select returns rank 1 only. Result transfer/materialization is bounded by requested account count; database history scanning/sorting cost remains unmeasured. No index/schema change.

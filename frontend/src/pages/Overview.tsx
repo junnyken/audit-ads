@@ -54,34 +54,36 @@ import { DiscoveryOverview } from '../components/meta/DiscoveryOverview'
 function useOverview() {
   const summary = useQuery({
     queryKey: ['readiness-summary'],
-    queryFn: () => api.get<ReadinessSummary>('/api/v1/ad-accounts/readiness/summary'),
+    queryFn: ({ signal }) => api.get<ReadinessSummary>('/api/v1/ad-accounts/readiness/summary', { signal }),
   })
-  const health = useQuery({ queryKey: ['health-summary'], queryFn: () => api.get<HealthSummary>('/api/v1/account-health/summary') })
+  const health = useQuery({ queryKey: ['health-summary'], queryFn: ({ signal }) => api.get<HealthSummary>('/api/v1/account-health/summary', { signal }) })
   const attention = useQuery({
     queryKey: ['accounts', 'attention'],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api.get<Paged<AdAccount>>(
         `/api/v1/ad-accounts${query({ readiness_status: 'not_ready', page_size: 8 })}`,
+        { signal },
       ),
   })
   const recent = useQuery({
     queryKey: ['accounts', 'recent'],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api.get<Paged<AdAccount>>(
         `/api/v1/ad-accounts${query({ sort: 'updated_at', sort_direction: 'desc', page_size: 8 })}`,
+        { signal },
       ),
   })
   const alertSummary = useQuery({
     queryKey: ['alert-summary'],
-    queryFn: () => api.get<AlertSummary>('/api/v1/alerts/summary'),
+    queryFn: ({ signal }) => api.get<AlertSummary>('/api/v1/alerts/summary', { signal }),
   })
   const spend = useQuery({
     queryKey: ['spend-summary'],
-    queryFn: () => api.get<SpendSummary>('/api/v1/spend/summary'),
+    queryFn: ({ signal }) => api.get<SpendSummary>('/api/v1/spend/summary', { signal }),
   })
   const opsTelemetry = useQuery({
     queryKey: ['automation-operational-telemetry'],
-    queryFn: () => api.get<OperationalTelemetrySummary>('/api/v1/automation/operational-telemetry'),
+    queryFn: ({ signal }) => api.get<OperationalTelemetrySummary>('/api/v1/automation/operational-telemetry', { signal }),
   })
   return { summary, health, attention, recent, alertSummary, spend, opsTelemetry }
 }

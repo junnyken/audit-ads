@@ -1308,3 +1308,7 @@ health/spend/discovery cadences, batches and Meta reader settings with off/empty
 defaults. Source only, not deployed. No exactly-once delivery guarantee: provider
 acceptance followed by DB failure remains ambiguous. See
 [mini-spec](docs/AUDIT_BEFORE_BUILD_AUTOMATION_ISOLATION.md) and TEST_LOG.md.
+
+## READ_RESILIENCE — source-only, 2026-11-30
+
+GET requests now have a 30s default deadline covering headers and JSON body; explicit timeouts override it. Overview and shared spend summary consumers pass TanStack cancellation. Mutations gain no deadline/retry. Early-risk selects one latest successful unarchived observation per requested account in SQL rather than materializing its full history. Offline checks only; no deployed availability/performance claim. See docs/AUDIT_BEFORE_BUILD_READ_RESILIENCE.md.

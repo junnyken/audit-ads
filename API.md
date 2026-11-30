@@ -1399,3 +1399,7 @@ attempted workspaces failing is failed. Owner dispatch/recovery HTTP routes reta
 request-owned transactions. A provider acceptance followed by DB failure remains
 uncertain and may be retried; neither SENT nor exactly-once is inferred from it.
 Existing compose sweep cadences remain 0/off and reader credentials empty by default.
+
+## Browser read lifecycle — READ_RESILIENCE, 2026-11-30
+
+No endpoint, payload or server error contract changes. `api.get` defaults to a 30,000ms deadline including body parsing and accepts the existing `timeoutMs` override and external AbortSignal. Deadline expiry uses the existing `TimeoutError` DOMException; cancellation uses `AbortError`. Existing UI error/i18n paths remain unchanged. POST/PATCH/PUT/DELETE retain their existing behavior; no mutation auto-retry was added.

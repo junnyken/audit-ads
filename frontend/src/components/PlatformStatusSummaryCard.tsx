@@ -48,7 +48,7 @@ export default function PlatformStatusSummaryCard() {
   const { t } = useI18n()
   const summary = useQuery({
     queryKey: ['spend-summary'],
-    queryFn: () => api.get<SpendSummary>('/api/v1/spend/summary'),
+    queryFn: ({ signal }) => api.get<SpendSummary>('/api/v1/spend/summary', { signal }),
   })
   return (
     <Card>
