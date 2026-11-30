@@ -9,7 +9,6 @@ import sqlalchemy as sa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-from test_readiness_engine import make_account, make_items
 
 from app.api.deps import get_context
 from app.api.v1.routers.readiness import readiness_board, router
@@ -24,6 +23,7 @@ from app.models.entities import (
     ReadinessEvidence,
 )
 from app.services.rollup import ReadinessRollupService
+from tests.test_readiness_engine import make_account, make_items
 
 
 @pytest.fixture
