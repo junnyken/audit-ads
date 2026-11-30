@@ -1227,3 +1227,17 @@ is skipped and link creation guards archived/workspace identity. No Page name
 attachment or automatic restoration. The existing CSV serializer uses strict
 boolean evidence and existing i18n unknown wording; nullable `bm_verified` is
 represented in its frontend type. No schema/service/endpoint additions.
+
+### 2026-11-30 — Bounded dispatcher transaction isolation (local source)
+
+`run_loop` catches each due job independently in the original order. `one_pass`
+keeps FOR UPDATE SKIP LOCKED claims locked through the workspace batch's sends,
+attempts and audit, then commits before counting its outcomes or starting another
+workspace. A failed workspace rolls back and later workspaces still run. The final
+OperationalRun is separate from previously committed workspace evidence and uses
+FAILED when every attempted workspace fails, PARTIAL for mixed/error outcomes.
+The operational summary allowlist includes workspace_failures and delivery_errors.
+No service-internal commit was added; owner HTTP dispatch keeps its request boundary.
+No schema/protocol change. A crash/flush/commit error after provider acceptance can
+still cause retries/duplicates, including within a workspace batch. Lease expiry is
+not proof a send failed; this is bounded isolation, not exactly-once delivery.

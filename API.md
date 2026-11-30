@@ -1389,3 +1389,13 @@ name. Archived matches are neither updated, restored, duplicated nor linked.
 No endpoint, request, response field or database schema changes. Accounts CSV
 serializes BM verification true/false distinctly and null/absent as existing
 unknown wording. This serializer fix does not change upstream billing defaults.
+
+### 2026-11-30 — Dispatcher isolation contract (local source)
+
+No endpoint, payload, enum or schema change. The standalone runner's operational
+summary adds integer workspace_failures/delivery_errors; workspaces and delivery
+counts represent committed workspace outcomes. Mixed failures are partial; all
+attempted workspaces failing is failed. Owner dispatch/recovery HTTP routes retain
+request-owned transactions. A provider acceptance followed by DB failure remains
+uncertain and may be retried; neither SENT nor exactly-once is inferred from it.
+Existing compose sweep cadences remain 0/off and reader credentials empty by default.

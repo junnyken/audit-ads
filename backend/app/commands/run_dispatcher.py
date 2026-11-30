@@ -74,6 +74,7 @@ def one_pass(*, batch: int, recovery: bool) -> dict[str, int]:
     totals = {
         "claimed": 0, "sent": 0, "failed_transient": 0, "failed_final": 0,
         "cancelled": 0, "recovered": 0, "due_remaining": 0, "workspaces": 0,
+        "workspace_failures": 0, "delivery_errors": 0,
     }
     started = datetime.now(UTC)
     kind = OperationalRunKind.RECOVERY_SWEEP if recovery else OperationalRunKind.DISPATCH
@@ -87,25 +88,38 @@ def one_pass(*, batch: int, recovery: bool) -> dict[str, int]:
                 ).scalars().all()
             )
             for workspace in workspaces:
-                member = session.execute(
-                    sa.select(WorkspaceMember)
-                    .where(WorkspaceMember.workspace_id == workspace.id)
-                    .order_by(WorkspaceMember.created_at.asc())
-                ).scalars().first()
-                audit = AuditLogService(session, workspace.id, member.user_id if member else None)
-                service = NotificationDispatcherService(session, workspace.id, audit)
+                workspace_totals = dict.fromkeys(totals, 0)
+                try:
+                    member = session.execute(
+                        sa.select(WorkspaceMember)
+                        .where(WorkspaceMember.workspace_id == workspace.id)
+                        .order_by(WorkspaceMember.created_at.asc())
+                    ).scalars().first()
+                    audit = AuditLogService(session, workspace.id, member.user_id if member else None)
+                    service = NotificationDispatcherService(session, workspace.id, audit)
+                    if recovery:
+                        summary = service.recovery_sweep()
+                        workspace_totals["recovered"] += int(summary.get("recovered", 0))
+                    else:
+                        result = service.dispatch_due(batch_size=batch)
+                        workspace_totals["claimed"] += result.claimed
+                        workspace_totals["sent"] += result.sent
+                        workspace_totals["failed_transient"] += result.failed_transient
+                        workspace_totals["failed_final"] += result.failed_final
+                        workspace_totals["cancelled"] += result.cancelled
+                        workspace_totals["delivery_errors"] += len(result.errors)
+                    workspace_totals["due_remaining"] += service.due_count()
+                    # Keep claims locked through send, attempt and audit persistence.
+                    # Never commit claims early: another worker could reclaim a stale lease.
+                    session.commit()
+                except Exception:
+                    session.rollback()
+                    totals["workspace_failures"] += 1
+                    logger.exception("dispatcher workspace failed; continuing")
+                    continue
                 totals["workspaces"] += 1
-                if recovery:
-                    summary = service.recovery_sweep()
-                    totals["recovered"] += int(summary.get("recovered", 0))
-                else:
-                    result = service.dispatch_due(batch_size=batch)
-                    totals["claimed"] += result.claimed
-                    totals["sent"] += result.sent
-                    totals["failed_transient"] += result.failed_transient
-                    totals["failed_final"] += result.failed_final
-                    totals["cancelled"] += result.cancelled
-                totals["due_remaining"] += service.due_count()
+                for key, value in workspace_totals.items():
+                    totals[key] += value
         except Exception as exc:
             session.rollback()
             runs.record(
@@ -121,8 +135,10 @@ def one_pass(*, batch: int, recovery: bool) -> dict[str, int]:
         runs.record(
             kind=kind,
             status=(
-                OperationalRunStatus.PARTIAL
-                if totals["failed_final"]
+                OperationalRunStatus.FAILED
+                if totals["workspace_failures"] and not totals["workspaces"]
+                else OperationalRunStatus.PARTIAL
+                if totals["failed_final"] or totals["workspace_failures"] or totals["delivery_errors"]
                 else OperationalRunStatus.SUCCEEDED
             ),
             started_at=started,
@@ -675,28 +691,22 @@ def run_loop(
     passes = 0
     while not _stop:
         passes += 1
-        try:
-            totals = one_pass(batch=batch, recovery=False)
-            logger.info("dispatch pass", extra=totals)
-            if recovery_every and passes % recovery_every == 0:
-                sweep = one_pass(batch=batch, recovery=True)
-                logger.info("recovery sweep", extra=sweep)
-            if health_every and passes % health_every == 0:
-                health = health_sweep_pass(batch=health_batch)
-                logger.info("health sweep", extra=health)
-            if spend_every and passes % spend_every == 0:
-                spend = spend_sweep_pass(batch=spend_batch)
-                logger.info("spend sweep", extra=spend)
-            if discovery_every and passes % discovery_every == 0:
-                # An account imported here is `never_observed`, so the next spend pass puts it
-                # first in line — S1/S2 take over without anyone pressing anything.
-                discovery = discovery_sweep_pass(batch=discovery_batch)
-                logger.info("discovery sweep", extra=discovery)
-            if credential_every and passes % credential_every == 0:
-                credentials = credential_check_pass(batch=credential_batch)
-                logger.info("credential check", extra=credentials)
-        except Exception:  # pragma: no cover - the loop must outlive one bad pass
-            logger.exception("dispatcher pass failed; continuing")
+        jobs = [
+            ("dispatch pass", 1, one_pass, {"batch": batch, "recovery": False}),
+            ("recovery sweep", recovery_every, one_pass, {"batch": batch, "recovery": True}),
+            ("health sweep", health_every, health_sweep_pass, {"batch": health_batch}),
+            ("spend sweep", spend_every, spend_sweep_pass, {"batch": spend_batch}),
+            ("discovery sweep", discovery_every, discovery_sweep_pass, {"batch": discovery_batch}),
+            ("credential check", credential_every, credential_check_pass, {"batch": credential_batch}),
+        ]
+        for name, cadence, job, kwargs in jobs:
+            if not cadence or passes % cadence:
+                continue
+            try:
+                summary = job(**kwargs)
+                logger.info(name, extra=summary)
+            except Exception:  # one job must not starve later due jobs
+                logger.exception("dispatcher job failed; continuing", extra={"job": name})
 
         # Sleep in short slices so a stop signal is honoured promptly instead of after a
         # full interval. Still one wake-up per second at most: bounded, not busy.

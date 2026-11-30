@@ -29,6 +29,7 @@ SAFE_SUMMARY_KEYS = frozenset(
     {
         "claimed", "sent", "failed_transient", "failed_final", "cancelled", "skipped",
         "due_remaining", "recovered", "workspaces", "passes",
+        "workspace_failures", "delivery_errors",
         # The health sweep's counters. `never_evaluated` and `stale` stay apart on purpose
         # (rule 28): an account nobody has ever assessed is a different state from one whose
         # assessment has aged, and a summary that added them would misdescribe the first sweep of

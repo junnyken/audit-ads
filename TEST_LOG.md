@@ -4059,3 +4059,51 @@ No provider/network/DB connection, PG fixture/conftest/drop/truncate, new stack,
 CI query, migration, live verification, commit/push/deploy. No full PostgreSQL or
 live claim. HEAD remains 6306d7f. Main-owned .vibe dirt left untouched. Main must
 review and perform authorized release actions separately.
+
+### 2026-11-30 — AUTO-ISOLATION (local source, no release actions)
+
+Audit/spec before code: docs/AUDIT_BEFORE_BUILD_AUTOMATION_ISOLATION.md.
+HEAD baseline 9c2c2de. Changes isolate six scheduled jobs, commit standalone
+notification/recovery work per workspace, preserve audit/attempt transaction
+ownership, allowlist failure counters and forward existing dispatcher config.
+No notification capability disabled; notification_service.py behavior unchanged.
+
+Located existing interpreter /tmp/adsops-verify-20261128/bin/python (no install).
+Root backend/tests/conftest.py autouse migrated_database runs DROP SCHEMA public
+CASCADE; db_session cleanup TRUNCATEs tables. Neither fixture was loaded or run.
+Sequential offline command, cwd /tmp, clean environment and unreachable dummy DB:
+
+```bash
+env -i PATH=/usr/bin:/bin PYTHONPATH=/tmp/adsops-read-sync-20261128/backend DATABASE_URL=postgresql+psycopg://offline:offline@127.0.0.1:1/offline ENVIRONMENT=test NOTIFICATION_TRANSPORT=fake timeout 70 /tmp/adsops-verify-20261128/bin/python -m pytest --noconftest -o addopts= -q /tmp/adsops-read-sync-20261128/backend/tests/test_automation_isolation_standalone.py
+```
+
+Initial 11 cases passed in 3.17s; expanded 13 passed in 2.37s; final **14 passed
+in 1.99s**. Covers every job failure, original job order, recovery cadence,
+zero/off and stopped loop; real _deliver transitions with FakeNotificationTransport
+and session contract, earlier success/later failure, post-send commit failure,
+recovery isolation, all-workspaces-failed outcome, claim SQL SKIP LOCKED/no early
+commit, configuration defaults and permanent-summary counter redaction.
+Session doubles prove orchestrator contracts, not PostgreSQL concurrency.
+Compose test checks source interpolation/settings contracts; no compose render
+against production env or runtime config verification.
+
+```bash
+ruff check backend/app/commands/run_dispatcher.py backend/app/services/operations.py backend/tests/test_automation_isolation_standalone.py
+git diff --check
+```
+
+Both passed. No frontend changes; frontend build not run. PG integration,
+concurrent locks, migration and live verification not run; no new DB stack,
+DB connection, provider/network production action, commit/push/deploy/restart.
+The provider-send/DB-commit ambiguity remains: acceptance is not undone by rollback,
+and a retry may duplicate a send. The bounded workspace fix cannot prevent rollback
+of sends within the same failing workspace or owner HTTP request transaction.
+Uncertain sends are not blindly marked SENT. Earlier committed workspaces persist
+even if the final operational-run transaction fails.
+
+Branch creation `git switch -c fix/automation-isolation-20261130` failed because
+Git metadata resolves outside writable roots to a read-only filesystem. No bypass;
+branch remains review/web-read-sync-20261128 and HEAD unchanged. Pre-existing .vibe
+security files preserved. needs_main_action: review/integrate into a writable Git
+checkout and run PG concurrency/integration checks in an approved isolated CI DB;
+no production action authorized by this patch task.

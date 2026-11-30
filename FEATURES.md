@@ -1296,3 +1296,15 @@ as synced/new or receive links/automatic claims. Accounts CSV distinguishes true
 false and missing BM verification, using existing unknown wording. Card fallback
 and upstream backend verification defaults remain explicit follow-ups in
 `docs/AUDIT_BEFORE_BUILD_FINAL_IDENTITY_CSV.md`. Offline evidence in TEST_LOG.md.
+
+### 2026-11-30 — Local automation isolation hardening
+
+Dispatcher jobs fail independently while retaining cadence and default-off sweeps.
+Dispatch/recovery commits each workspace before processing the next; later failures
+cannot roll back earlier committed delivery/attempt/audit evidence. Operational
+summaries count committed workspaces and include workspace_failures/delivery_errors;
+partial/all-failed runs are explicit. Production compose now forwards existing
+health/spend/discovery cadences, batches and Meta reader settings with off/empty
+defaults. Source only, not deployed. No exactly-once delivery guarantee: provider
+acceptance followed by DB failure remains ambiguous. See
+[mini-spec](docs/AUDIT_BEFORE_BUILD_AUTOMATION_ISOLATION.md) and TEST_LOG.md.
