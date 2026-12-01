@@ -4158,3 +4158,28 @@ must validate these gates. No live spend diagnosis or credential conclusion was 
 Final local static checks (exit 0):
 `/tmp/adsops-verify-20261128/bin/python -m ruff check backend/app/services/checklist.py backend/app/services/rollup.py backend/app/api/v1/routers/readiness.py backend/tests/test_readiness_consistency_offline.py`,
 `/tmp/adsops-verify-20261128/bin/python -m compileall -q backend/app`, and `git diff --check`.
+
+## FP-UI — Fanpage source truthfulness / Group audit (2026-11-30)
+Source HEAD ebd2e20; no commit/push/deploy/migration/provider/live DB/new stack.
+See docs/AUDIT_BEFORE_BUILD_FANPAGE_TRUTHFUL_UI.md. Confirmed backend-derived
+warmup metric/count and fallback LIVE are not Meta trust/ad eligibility. Repaired
+misleading Fanpage UI copy, missing-value defaults and positive styling; existing
+workflows/auth/confirmation and returned counts/contract preserved. Group management/
+join not implemented in audited routes/sidebar/API/extension; desktop browse_groups
+only maps to Facebook groups/feed. Retired browser/session/proxy hooks flagged,
+not enhanced or executed. Release stamp read-only; no SHA substitution.
+
+Final checks with temporary frontend/node_modules -> /tmp/p1-frontend/node_modules:
+- `npm test -- src/test/fanpageEvidence.test.tsx src/test/i18n.parity.test.ts`:
+  PASS, 2 files / 16 tests (3 rendered component cases + 13 parity cases), 4.62s.
+- `npm run typecheck`: PASS, exit 0.
+- `npm run build`: PASS, exit 0; Vite 2301 modules, 11.63s. Existing warning:
+  /config.js script cannot be bundled without type=module; no runtime config change.
+- `git diff --check`: PASS after preserving original mixed line endings for unchanged
+  lines and LF for replacements. Earlier check failed on CRLF-added lines; corrected.
+- Initial edit script invocation failed because `python` absent; rerun with python3.
+No backend tests (no backend change), live integration/provider/DB or browser viewport/
+theme/keyboard/contrast verification run. Runtime spend, backup/restore, revision parity
+and release/runtime identity remain open. Local checks do not close operational gates.
+Proposed wording retains [ĐỀ XUẤT — chờ duyệt] in vi/en. Existing .vibe dirt preserved;
+temporary dependency symlink removed after checks; no dependency install.

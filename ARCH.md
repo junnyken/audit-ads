@@ -1259,3 +1259,13 @@ The summary shape and inventory semantics are unchanged. Exact evaluation still 
 O(visible accounts + their facts); one account can have unbounded evidence/events, and
 large visibility sets still produce large IN predicates. Separate requests do not share
 a transaction snapshot, so concurrent changes/time boundaries can change results.
+
+### FP-UI presentation boundary (2026-11-30)
+Assets embeds FanpageControlCenter; FanpageEvidence reuses i18n and muted tokens to
+show internal values without Trust percentages/default confidence. Backend summary
+heuristics, counts, routes, browser handlers, auth and confirmation behavior are unchanged.
+Dashboard route/sidebar/backend/extension Group search found no Group management/join
+wiring; desktop browse_groups maps to /groups/feed/ (source remnants, not a capability).
+Release stamp handling was inspected only: SystemStatus renders release_version from
+backend configuration (default unknown). No SHA override. Runtime spend, backup/revision
+and retired browser execution issues remain open; see the narrow audit document.

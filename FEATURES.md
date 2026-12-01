@@ -1320,3 +1320,11 @@ Board filters computed status before its page limit, ordered by UUID. Detail rea
 evaluation shares the evidence projection and never flushes checklist changes. Existing
 readiness rules, inventory fields and permission scopes are retained. Offline checks: see
 TEST_LOG.md; no deployment or live validation.
+
+### FP-UI — existing Fanpage presentation (2026-11-30, local source only)
+Removed Trust-percent, invented missing values and safety/checkpoint assurances in
+FanpageControlCenter. Internal metrics disclose inferred inputs; stored LIVE does not
+establish ad eligibility. Proposed bilingual wording is marked awaiting approval.
+Group management/join is not implemented in audited dashboard/API/extension routes;
+legacy desktop browse_groups only navigates to the Group feed. No menu added.
+See docs/AUDIT_BEFORE_BUILD_FANPAGE_TRUTHFUL_UI.md for limits and residuals.

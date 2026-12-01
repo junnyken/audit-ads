@@ -1416,3 +1416,10 @@ rows use ascending UUID order. Reason groups describe returned rows only. Summar
 and detail reads never persist computed status, initialize items or update evidence/audit.
 Evidence age is evaluated at read time; unknown remains unknown. Across separate requests,
 concurrent edits and time aging may change counts.
+
+### FP-UI presentation clarification (2026-11-30)
+No contract/route/schema changes. Existing `/api/v1/facebook-pages/summary` returns
+`warmup_score`, `warmup_posts_count` and `health_status`: internal score/count/status
+may be inferred (see source audit), not Meta trust, measured post history or advertising
+eligibility evidence. UI preserves returned values and shows missing values as —.
+No Group management/join endpoint found in the targeted router audit; none added.

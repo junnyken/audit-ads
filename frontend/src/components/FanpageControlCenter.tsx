@@ -1,3 +1,4 @@
+import { FanpageEvidence } from './FanpageEvidence'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -242,7 +243,7 @@ const VIA_PAGE_TEMPLATES = [
 ]
 
 export default function FanpageControlCenter({ embedded = false }: { embedded?: boolean }) {
-  const { language } = useI18n()
+  const { language, t } = useI18n()
   const isEn = language === 'en'
   const qc = useQueryClient()
 
@@ -560,7 +561,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
       const nextSkip = prevSkipped + 1
       finishOrSkipNext(
         nextSkip,
-        `⚠️ Đã bỏ qua Via «${task.via_label}» vì Proxy (${hostPort}) đã gánh ≥ 2 Via trong cùng lô (chống quét chùm IP).`,
+        t('honest.fanpage.detail0', { label: task.via_label }),
       )
       return
     }
@@ -805,7 +806,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
         setAutoRunner(doneState)
         if (cur.isKeepAliveRun) {
           setBannerMsg(
-            `☕ Đã hoàn tất đảo ấm Cookie tự nhiên cho ${cur.total - cur.skippedProxyCount} Via! Các tab an toàn sẽ tự đóng gọn.`,
+            t('honest.fanpage.detail1', { count: cur.total - cur.skippedProxyCount }),
           )
         } else {
           syncMetaRef.current.mutate()
@@ -917,7 +918,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
       )
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Via đã chạm định mức cảnh báo an toàn.'
+      const msg = err instanceof Error ? err.message : t('honest.fanpage.copy11')
       setBannerMsg(msg)
     },
   })
@@ -952,7 +953,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
       if (autoRunAfterCreateRef.current && itemsList.length > 0) {
         startWebAutoRunner(itemsList, res.stagger_seconds || staggerSecondsRef.current)
         setBannerMsg(
-          `🤖 Đã khởi tạo lô ${res.created_count} Page & BẮT ĐẦU CHẠY FULL AUTOMATIC (mỗi Via nghỉ an toàn giãn nhịp ${res.stagger_seconds}s + ngẫu nhiên chống quét)!${warnSuffix}`,
+          t('honest.fanpage.detail2', { count: res.created_count, warning: warnSuffix }),
         )
       } else {
         setBannerMsg(
@@ -961,7 +962,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
       }
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Không đủ Via sạch để tạo lô mới.'
+      const msg = err instanceof Error ? err.message : t('honest.fanpage.copy12')
       setBannerMsg(msg)
     },
   })
@@ -1203,9 +1204,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
               {isEn ? 'Fanpage Control Center & Asset Isolation' : 'Trung tâm Quản trị Fanpage & Cách ly Tài sản'}
             </h1>
             <p className="text-xs text-ink-muted">
-              {isEn
-                ? 'Centralized Fanpage governance: hold Pages in Tier-1 Asset Vias & Central BMs, monitor Page publishing/restriction health, and prevent contagion bans from disabled Ad Accounts.'
-                : 'Quản lý tập trung toàn bộ Fanpage: giữ quyền Admin gốc tại Via Tổng (Lớp 1) & BM Trung tâm, giám sát sức khỏe Page (Live / Hạn chế QC / Hủy đăng) và chặn chết liên đới từ TKQC bị khóa.'}
+              {t('honest.fanpage.summary0')}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1233,9 +1232,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
               </span>
             </div>
             <p data-detail-only="true" className="text-xs text-ink-muted">
-              {isEn
-                ? '1. Hold Fanpage Admin inside Central BM + Tier-1 Asset Via (never launch risky ads directly from the Via holding Page Admin) · 2. Share Page access to maximum 1–3 clean Ad Accounts · 3. Immediately unlink any Restricted/Disabled Ad Account to prevent reverse Page bans.'
-                : '1. Giữ quyền Admin gốc của Fanpage tại BM Trung tâm + Via Tổng Lớp 1 (tuyệt đối không lấy Via cầm Page gốc đi bấm lên chiến dịch nhạy cảm) · 2. Mỗi Page chỉ nên gắn chạy cho 1–3 TKQC sạch cùng ngành · 3. Gỡ ngay các TKQC bị Vô hiệu hóa/Đỏ thẻ khỏi Page để tránh chết ngược Fanpage.'}
+              {t('honest.fanpage.detail3')}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1354,7 +1351,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                 <strong className="mr-2">{quotaAlerts.near_limit_vias_count} Via sắp chạm trần</strong>
               )}
               <span>
-                — Hiện còn <strong>{quotaAlerts.max_safe_batch_now} Via sạch</strong> sẵn sàng xoay vòng tạo Page an toàn ngay.
+                {t('honest.fanpage.copy0', { count: quotaAlerts.max_safe_batch_now })}
               </span>
             </span>
           </div>
@@ -1382,7 +1379,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
               }}
               className="rounded-md bg-brand px-2.5 py-1 text-[11px] font-semibold text-brand-fg hover:opacity-90"
             >
-              Xoay vòng {quotaAlerts.max_safe_batch_now} Via sạch
+              {t('honest.fanpage.copy1')}
             </button>
           </div>
         </div>
@@ -1424,7 +1421,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                   </span>
                 </CardTitle>
                 <p className="mt-0.5 text-xs text-ink-muted">
-                  Xoay vòng 1 Page = 1 Via sạch, tự Spin Tên/Tiểu sử không trùng, chạy Full Automatic 1 chạm trên Web với khoảng nghỉ giãn nhịp + cộng ngẫu nhiên chống Checkpoint.
+                  {t('honest.fanpage.copy2')}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1645,12 +1642,12 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                           : `Đã mở đủ ${autoRunner.total}/${autoRunner.total} Via — Đang đợi ${autoRunner.countdownSec}s rồi tự đồng bộ Page ID + gom về BM...`)}
                       {autoRunner.phase === 'done' &&
                         (autoRunner.isKeepAliveRun
-                          ? `Hoàn tất đảo ấm Cookie ${autoRunner.total - autoRunner.skippedProxyCount}/${autoRunner.total} Via an toàn!`
+                          ? t('honest.fanpage.detail4', { count: autoRunner.total - autoRunner.skippedProxyCount, total: autoRunner.total })
                           : `Hoàn tất tự động ${autoRunner.total - autoRunner.skippedProxyCount}/${autoRunner.total} Via & đã kích hoạt đồng bộ Meta!`)}
                     </span>
                     {autoRunner.phase === 'running' && !autoRunner.checkingProxy && !autoRunner.nightPaused && (
                       <span className="rounded-full bg-tone-caution-bg px-2.5 py-0.5 font-mono text-[11px] font-semibold text-tone-caution-fg">
-                        Nghỉ an toàn {autoRunner.countdownSec}s (+{autoRunner.lastJitterSec}s ngẫu nhiên)
+                        {t('honest.fanpage.detail5', { seconds: autoRunner.countdownSec, extra: autoRunner.lastJitterSec })}
                       </span>
                     )}
                     {autoRunner.skippedProxyCount > 0 && (
@@ -1793,21 +1790,21 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                               onClick={() => setBatchCount(preset)}
                               className="rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] font-semibold text-ink hover:border-line-strong"
                             >
-                              {i === 2 ? `Tối đa sạch (${preset})` : `${preset} Page`}
+                              {i === 2 ? t('honest.fanpage.detail6', { count: preset }) : `${preset} Page`}
                             </button>
                           ))}
                         </div>
                       </div>
 
                       <div>
-                        <label className="label text-xs">Khoảng nghỉ an toàn (+ngẫu nhiên 4–12s/Via)</label>
+                        <label className="label text-xs">{t('honest.fanpage.copy7')}</label>
                         <select
                           value={batchStaggerSeconds}
                           onChange={(e) => setBatchStaggerSeconds(Number(e.target.value))}
                           className="input text-xs font-semibold"
                         >
                           <option value={22}>22s + ngẫu nhiên 4–10s / Via (Khuyên dùng)</option>
-                          <option value={32}>32s + ngẫu nhiên 5–12s / Via (Siêu an toàn)</option>
+                          <option value={32}>{t('honest.fanpage.copy8')}</option>
                           <option value={45}>45s + ngẫu nhiên 5–12s / Via (Nuôi kỹ tự nhiên)</option>
                           <option value={1800}>Drip 30 phút / Via (+ngẫu nhiên, tự nghỉ đêm 22h–08h)</option>
                           <option value={3600}>Drip 60 phút / Via (+ngẫu nhiên, nuôi siêu tự nhiên)</option>
@@ -1857,7 +1854,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                     {batchCount > eligibleBatchVias.length && (
                       <div className="rounded-lg border border-tone-caution-border bg-tone-caution-bg px-3 py-2 text-[11px] font-semibold text-tone-caution-fg">
                         Bạn đang yêu cầu tạo <strong>{batchCount} Page</strong>, nhưng hiện chỉ có{' '}
-                        <strong>{eligibleBatchVias.length} Via sạch</strong> (nguyên tắc an toàn: 1 Via chỉ tạo tối đa 1 Page/đợt). Hệ thống sẽ tự động giới hạn tạo đúng <strong>{eligibleBatchVias.length} Page</strong> trên các Via sạch để chống Checkpoint!
+                        {t('honest.fanpage.detail7', { count: eligibleBatchVias.length })}
                       </div>
                     )}
 
@@ -1911,7 +1908,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                   {/* Right Preview: Eligible & Flagged Vias */}
                   <div className="space-y-2 lg:col-span-5">
                     <div className="flex items-center justify-between text-xs font-bold text-ink">
-                      <span>2. Phân bổ tự động (1 Page = 1 Via sạch)</span>
+                      <span>{t('honest.fanpage.copy6')}</span>
                       <span className="text-tone-positive-fg">
                         {eligibleBatchVias.length}/{viaQuotas.length} Via sẵn sàng
                       </span>
@@ -2167,7 +2164,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                             </span>
                             {vq.quota_status === 'SAFE' && (
                               <span className="rounded bg-tone-positive-bg px-1.5 py-0.5 text-[10px] font-semibold text-tone-positive-fg">
-                                An toàn tạo tiếp
+                                {t('honest.fanpage.summary2')}
                               </span>
                             )}
                             {vq.quota_status === 'NEAR_LIMIT' && (
@@ -2223,8 +2220,8 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                     >
                       <div className="font-bold">
                         {isBlockedQuota
-                          ? `Cảnh báo Chặn An Toàn cho Via «${selectedQuota.label}»:`
-                          : `Via «${selectedQuota.label}» sắp chạm ngưỡng an toàn:`}
+                          ? t('honest.fanpage.detail8', { label: selectedQuota.label })
+                          : t('honest.fanpage.detail9', { label: selectedQuota.label })}
                       </div>
                       <ul className="list-disc pl-4 text-[11px] space-y-0.5">
                         {selectedQuota.warning_reasons.map((r, i) => (
@@ -2242,7 +2239,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                               }}
                               className="rounded-md bg-brand px-2.5 py-1 text-[11px] font-semibold text-brand-fg hover:opacity-90"
                             >
-                              Đổi ngay sang Via An Toàn ({nextSafeVia.label})
+                              {t('honest.fanpage.summary1', { label: nextSafeVia.label })}
                             </button>
                           )}
                           <label className="flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer">
@@ -2339,7 +2336,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <span className="text-[11px] text-ink-muted">
-                      Hệ thống sẽ: (1) Lưu Page &amp; Nhật ký Via, (2) Mở đúng Chrome của Via đã chọn và (3) {autoSubmitMode ? 'Extension v2.11.0 tự điền + tự bấm Tạo Trang giãn nhịp an toàn (tự quét Page ID sau 26s).' : 'Extension v2.11.0 tự điền sẵn Tên + Tiểu sử chờ bạn kiểm tra & bấm Tạo Trang.'}
+                      {t('honest.fanpage.detail10')}
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
                     <Button
@@ -2387,7 +2384,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                         {viaCreateLaunchMut.isPending
                           ? 'Đang lưu & khởi chạy...'
                           : isBlockedQuota && !forceOverrideQuota
-                            ? 'Đang khóa an toàn (Hãy đổi Via sạch hoặc tick xác nhận)'
+                            ? t('honest.fanpage.copy13')
                             : autoSubmitMode
                               ? 'Lưu Hệ Thống & Chạy Full Automatic Trên Chrome Via'
                               : 'Lưu Hệ Thống & Mở Chrome Via Tự Điền (Chờ Bấm Tay)'}
@@ -2409,7 +2406,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                       Nuôi Page Hàng Loạt Tự Động ({underNurturedCount} Fanpage đang có &lt; 3 bài mồi)
                     </div>
                     <div className="text-[11px] text-ink-muted">
-                      Tự động sinh bài mồi khác nhau theo ngành hàng, ưu tiên đăng ngầm qua Meta Graph API (nếu đã đồng bộ Token Page) và ghi nhận điểm Trust vào Database.
+                      {t('honest.fanpage.copy3')}
                     </div>
                   </div>
                   <Button
@@ -2422,7 +2419,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                     <span>
                       {batchWarmupMut.isPending
                         ? 'Đang nuôi hàng loạt...'
-                        : `1 Chạm Nuôi Hàng Loạt ${underNurturedCount} Page Yếu Trust`}
+                        : t('honest.fanpage.detail11', { count: underNurturedCount })}
                     </span>
                   </Button>
                 </div>
@@ -2430,14 +2427,14 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                 <div className="grid gap-4 lg:grid-cols-12">
                   <div className="space-y-2.5 lg:col-span-5">
                     <div className="text-xs font-bold text-ink">
-                      Hoặc chọn riêng 1 Fanpage cần Đăng Bài Mồi Nuôi Độ Trust
+                      {t('honest.fanpage.copy4')}
                     </div>
                     <div className="max-h-[300px] space-y-2 overflow-y-auto pr-1">
                       {items.map((pg) => {
                         const activePid = warmupTargetPageId || items[0]?.id || ''
                         const isSel = pg.id === activePid
-                        const wScore = pg.warmup_score ?? 65
-                        const wPosts = pg.warmup_posts_count ?? 1
+                        const wScore = pg.warmup_score
+                        const wPosts = pg.warmup_posts_count
                         return (
                           <button
                             key={pg.id}
@@ -2453,12 +2450,10 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                               <span className="truncate text-xs font-bold text-ink">{pg.name}</span>
                               <span
                                 className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                                  wScore >= 75
-                                    ? 'bg-tone-positive-bg text-tone-positive-fg'
-                                    : 'bg-tone-caution-bg text-tone-caution-fg'
+                                  'bg-surface-muted text-ink-muted'
                                 }`}
                               >
-                                Trust {wScore}% · {wPosts} bài mồi
+                                <FanpageEvidence score={wScore} posts={wPosts} />
                               </span>
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
@@ -2474,7 +2469,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                   <div className="space-y-3 rounded-xl border border-line bg-surface-muted/30 p-3.5 lg:col-span-7">
                     <div>
                       <div className="text-xs font-bold text-ink">
-                        Chọn kịch bản bài mồi tự nhiên (Tương tác sạch, không từ khóa vi phạm chính sách)
+                        {t('honest.fanpage.copy5')}
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {VIA_PAGE_TEMPLATES.map((tpl) => (
@@ -2672,19 +2667,19 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
           onClick={() => setHealthFilter('LIVE')}
           className={`rounded-xl border p-3.5 text-left transition ${
             healthFilter === 'LIVE'
-              ? 'border-tone-positive-border bg-tone-positive-bg'
+              ? 'border-line bg-surface-muted'
               : 'border-line bg-surface hover:border-line-strong'
           }`}
         >
-          <div className="flex items-center justify-between text-xs font-semibold text-tone-positive-fg">
-            <span>{isEn ? 'Live & Ready Pages' : 'Page Đang Live (Sạch)'}</span>
+          <div className="flex items-center justify-between text-xs font-semibold text-ink-muted">
+            <span>{t('honest.fanpage.summary3')}</span>
             <CheckCircle2 className="h-4 w-4" />
           </div>
-          <div className="mt-1.5 font-mono text-2xl font-extrabold text-tone-positive-fg">
+          <div className="mt-1.5 font-mono text-2xl font-extrabold text-ink-muted">
             {summary.live_pages}
           </div>
           <div className="mt-0.5 text-[11px] text-ink-muted">
-            {isEn ? 'Published & eligible for ad delivery' : 'Đang hiển thị công khai & chạy QC bình thường'}
+            {t('honest.fanpage.summary4')}
           </div>
         </button>
 
@@ -2842,8 +2837,8 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
             </CardTitle>
             <span className="text-[11px] text-ink-muted">
               {isEn
-                ? 'Safe threshold: 1 Fanpage ≤ 3 Active Ad Accounts in the same niche'
-                : 'Ngưỡng an toàn: 1 Fanpage ≤ 3 TKQC đang chạy cùng ngành hàng'}
+                ? t('honest.fanpage.summary5')
+                : t('honest.fanpage.copy15')}
             </span>
           </div>
         </CardHeader>
@@ -2991,10 +2986,11 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                         <td className="px-3.5 py-3">
                           <div className="space-y-1.5">
                             {item.health_status === 'LIVE' && (
-                              <Badge tone="positive">
-                                {isEn ? 'Live · Advertising Active' : 'Đang Live · Chạy QC Tốt'}
+                              <Badge tone="muted">
+                                {t('honest.fanpage.storedLive')}
                               </Badge>
                             )}
+                            {!['LIVE', 'RESTRICTED', 'APPEAL', 'UNPUBLISHED'].includes(item.health_status) && <Badge tone="muted">{t('honest.facebook.unverified')}</Badge>}
                             {item.health_status === 'RESTRICTED' && (
                               <Badge tone="attention">
                                 {isEn ? 'Restricted from Advertising' : 'Hạn chế Quảng cáo (Đỏ Page)'}
@@ -3038,10 +3034,10 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                                   setStudioTab('warmup')
                                   setStudioOpen(true)
                                 }}
-                                className="inline-flex items-center gap-1 rounded border border-tone-positive-border bg-tone-positive-bg px-2 py-1 text-[11px] font-semibold text-tone-positive-fg hover:opacity-90"
-                                title="Đăng bài mồi nuôi độ Trust cho Fanpage này và lưu lịch sử hoạt động Via"
+                                className="inline-flex items-center gap-1 rounded border border-line bg-surface-muted px-2 py-1 text-[11px] font-semibold text-ink-muted hover:opacity-90"
+                                title={t('honest.fanpage.metricSource')}
                               >
-                                <span>Trust {item.warmup_score ?? 65}% ({item.warmup_posts_count ?? 1} bài)</span>
+                                <span><FanpageEvidence score={item.warmup_score} posts={item.warmup_posts_count} /></span>
                               </button>
                               {(item.soak_remaining_hours ?? 0) > 0 && (
                                 <span
@@ -3120,10 +3116,8 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                                     : `Đang gắn ${item.linked_ad_account_count} TKQC (Khuyến nghị ≤ 3)`}
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 rounded border border-tone-positive-border bg-tone-positive-bg px-2 py-0.5 text-[11px] font-semibold text-tone-positive-fg">
-                                  {isEn
-                                    ? `Safe (${item.linked_ad_account_count}/3 Ad Accounts)`
-                                    : `An toàn (${item.linked_ad_account_count}/3 TKQC)`}
+                                <span className="inline-flex items-center gap-1 rounded border border-line bg-surface-muted px-2 py-0.5 text-[11px] font-semibold text-ink-muted">
+                                  {t('honest.fanpage.summary6', { count: item.linked_ad_account_count })}
                                 </span>
                               )}
 
@@ -3160,7 +3154,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                                       title={`${acc.display_name} (${acc.external_account_id ?? ''}) - ${acc.status}`}
                                     >
                                       <span
-                                        className={`h-1.5 w-1.5 rounded-full ${isBad ? 'bg-tone-attention-fg' : 'bg-tone-positive-fg'}`}
+                                        className={`h-1.5 w-1.5 rounded-full ${isBad ? 'bg-tone-attention-fg' : acc.status === 'active' ? 'bg-tone-positive-fg' : 'bg-ink-muted'}`}
                                         aria-hidden="true"
                                       />
                                       <span className="max-w-[140px] truncate">{acc.display_name}</span>
@@ -3374,7 +3368,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                   className="input text-xs font-semibold"
                 >
                   <option value="LIVE">
-                    {isEn ? 'LIVE — Active & Eligible for Ads' : 'Đang Live — Hiển thị & Chạy QC bình thường'}
+                    {t('honest.fanpage.detail13')}
                   </option>
                   <option value="RESTRICTED">
                     {isEn ? 'RESTRICTED — Advertising Restricted' : 'Hạn chế QC — Đỏ Page (Cấm chạy Ads)'}
@@ -3442,16 +3436,16 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                 (editingPage.warmup_posts_count ?? 3) < 3 ||
                 !editingPage.external_page_id) && (
                 <div className="rounded-lg border border-tone-caution-border bg-tone-caution-bg px-3 py-2 text-xs text-tone-caution-fg">
-                  <strong>Khuyến nghị kỹ thuật Chống Chết Page Mới:</strong> Page này{' '}
+                  <strong>{t('honest.fanpage.copy9')}</strong> Page này{' '}
                   {!editingPage.external_page_id ? 'chưa đồng bộ Page ID thật từ Meta · ' : ''}
                   {(editingPage.soak_remaining_hours ?? 0) > 0
                     ? `đang trong thời gian ngâm (còn ${editingPage.soak_remaining_hours}h / 48h) · `
                     : ''}
                   {(editingPage.warmup_posts_count ?? 3) < 3
-                    ? `mới có ${editingPage.warmup_posts_count ?? 0}/3 bài mồi nuôi Trust.`
+                    ? t('honest.fanpage.detail12', { count: editingPage.warmup_posts_count ?? '—' })
                     : ''}
                   <span className="block mt-0.5 text-[11px]">
-                    Bạn nên hoàn tất tạo trên Facebook, bấm <strong>Đồng bộ Meta</strong>, nuôi đủ 3 bài mồi và ngâm đủ 48h rồi mới gán TKQC chạy chiến dịch!
+                    {t('honest.fanpage.copy10')}
                   </span>
                 </div>
               )}
@@ -3471,7 +3465,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                   <p className="text-[11px] text-ink-muted">
                     {isEn
                       ? 'Recommended: link 1–3 Active Ad Accounts per Page. Avoid linking Disabled/Restricted accounts.'
-                      : 'Khuyến nghị an toàn: Gắn 1–3 TKQC đang hoạt động tốt. Tránh gắn các TKQC đang bị Vô hiệu hóa/Hạn chế.'}
+                      : t('honest.fanpage.copy16')}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -3491,7 +3485,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                       }}
                       className="rounded border border-brand/40 bg-brand-light px-2 py-1 text-[10px] font-bold text-brand-text hover:opacity-90"
                     >
-                      {isEn ? 'Select Active Accounts in Same BM (≤3)' : 'Chọn TKQC Sạch cùng BM (≤3)'}
+                      {isEn ? 'Select Active Accounts in Same BM (≤3)' : t('honest.fanpage.copy14')}
                     </button>
                   )}
                   <button
@@ -3534,7 +3528,7 @@ export default function FanpageControlCenter({ embedded = false }: { embedded?: 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 font-medium text-ink truncate">
                           <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${isBad ? 'bg-tone-attention-fg' : 'bg-tone-positive-fg'}`}
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${isBad ? 'bg-tone-attention-fg' : acc.status === 'active' ? 'bg-tone-positive-fg' : 'bg-ink-muted'}`}
                             aria-hidden="true"
                           />
                           <span className="truncate">{acc.display_name}</span>
