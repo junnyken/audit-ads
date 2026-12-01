@@ -56,6 +56,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/facebook-accounts', labelKey: 'nav.item.facebookAccounts', icon: UserRoundCog },
       { to: '/accounts', labelKey: 'nav.item.accounts', icon: Wallet },
       { to: '/business-managers', labelKey: 'nav.item.businessManagers', icon: Building2 },
+      { to: '/groups', labelKey: 'groups.title', icon: Users, roles: ['owner', 'admin'] },
       { to: '/pages', labelKey: 'nav.item.pages', icon: Flag },
       { to: '/assets', labelKey: 'nav.item.assets', icon: Package, end: true },
       { to: '/assets/emails', labelKey: 'er.title', icon: Mail, roles: ['owner', 'admin', 'buyer'] },

@@ -80,13 +80,15 @@ def test_f1_shape_at_actual_head_survives_refused_downgrade(migrated_database):
         c["name"] for c in inspector.get_columns("personal_account_references")
     }
     assert "reveal_pin_hash" in {c["name"] for c in inspector.get_columns("users")}
-    # 0027/0028 deliberately retain domain data during application rollback.
+    # Current head 0029 retains Group history before reaching 0028/0027.
     tables_before = set(sa.inspect(engine).get_table_names())
     columns_before = {table: {c["name"] for c in sa.inspect(engine).get_columns(table)}
                       for table in tables_before}
     head = ScriptDirectory.from_config(_config()).get_current_head()
     assert _revision() == head
-    with pytest.raises(RuntimeError, match="Reminder schema is retained"):
+    with pytest.raises(
+        RuntimeError, match=r"^Group history is retained; use reviewed operational recovery\.$"
+    ):
         command.downgrade(_config(), "0027_p1_email_registry")
     assert _revision() == head
     assert set(sa.inspect(engine).get_table_names()) == tables_before

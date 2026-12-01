@@ -1,3 +1,4 @@
+import { groupsEn } from './groups'
 import { readSyncEn } from './readSync'
 import { extensionProvenanceEn } from './extensionProvenance'
 import { honestOperationsEn } from './honestOperations'
@@ -15,6 +16,7 @@ import { f1En } from './f1'
 import type { TranslationKey } from './types'
 
 export const en = {
+  ...groupsEn,
   ...readSyncEn,
   ...extensionProvenanceEn,
   ...honestOperationsEn,

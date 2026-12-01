@@ -9,6 +9,7 @@ const Overview = lazy(() => import('./pages/Overview'))
 const Accounts = lazy(() => import('./pages/Accounts'))
 const AccountDetail = lazy(() => import('./pages/AccountDetail'))
 const BusinessManagers = lazy(() => import('./pages/BusinessManagers'))
+const Groups = lazy(() => import('./pages/Groups'))
 const Emails = lazy(() => import('./pages/Emails'))
 const Assets = lazy(() => import('./pages/Assets'))
 const Fanpages = lazy(() => import('./pages/Fanpages'))
@@ -88,6 +89,7 @@ export default function App() {
         <Route path="accounts" element={<Accounts />} />
         <Route path="accounts/:accountId" element={<AccountDetail />} />
         <Route path="business-managers" element={<BusinessManagers />} />
+        <Route path="groups" element={<Groups />} />
         <Route path="pages" element={<Fanpages />} />
         <Route path="retainers" element={<ClientRetainers />} />
         <Route path="assets" element={<Assets />} />

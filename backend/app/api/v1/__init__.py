@@ -13,6 +13,7 @@ from app.api.v1.routers import (
     extension,
     facebook_identities,
     google_ads_sync,
+    groups,
     health,
     meta_operations,
     meta_reader_credentials,
@@ -56,3 +57,5 @@ api_router.include_router(google_ads_sync.router)
 
 
 api_router.include_router(email_registry.router)
+
+api_router.include_router(groups.router)

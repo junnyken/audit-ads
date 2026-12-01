@@ -6,7 +6,7 @@ name: CI
 # provider is never constructed.
 on:
   push:
-    branches: [main]
+    branches: [main, test/groups-registry-20261201]
   pull_request:
   workflow_dispatch:
 

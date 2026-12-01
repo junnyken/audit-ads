@@ -50,13 +50,15 @@ def test_head_includes_0017_with_four_columns_defaulting_off(migrated_database):
 
 
 def test_refused_downgrade_preserves_o3_schema_and_head(migrated_database):
-    # 0027/0028 deliberately retain domain data during application rollback.
+    # Current head 0029 retains Group history before reaching 0028/0027.
     tables_before = set(sa.inspect(engine).get_table_names())
     columns_before = {table: {c["name"] for c in sa.inspect(engine).get_columns(table)}
                       for table in tables_before}
     head = ScriptDirectory.from_config(_config()).get_current_head()
     assert _revision() == head
-    with pytest.raises(RuntimeError, match="Reminder schema is retained"):
+    with pytest.raises(
+        RuntimeError, match=r"^Group history is retained; use reviewed operational recovery\.$"
+    ):
         command.downgrade(_config(), "0027_p1_email_registry")
     assert _revision() == head
     assert set(sa.inspect(engine).get_table_names()) == tables_before

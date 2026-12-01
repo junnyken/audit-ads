@@ -28,6 +28,7 @@ from app.models.entities import (
     WorkspaceMember,
 )
 from app.models.extension import ExtensionInstallation
+from app.models.group_registry import GroupRegistryEntry, GroupRuleRevision
 from app.models.health import (
     AccountHealthSignal,
     AccountHealthSnapshot,
@@ -66,6 +67,8 @@ from app.models.team import (
 )
 
 __all__ = [
+    "GroupRegistryEntry",
+    "GroupRuleRevision",
     "EmailRegistryEntry",
     "AccessShareBatch",
     "AccessShareBatchItem",
