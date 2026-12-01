@@ -10,10 +10,10 @@ from unittest.mock import patch
 
 import pytest
 import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from sqlalchemy.dialects import postgresql
 
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from app.models.group_registry import GroupRegistryEntry, GroupRuleRevision
 
 
@@ -67,7 +67,7 @@ def signature(table):
                              constraint.ondelete, constraint.onupdate))
         elif isinstance(constraint, sa.CheckConstraint):
             constraints.add(("check", str(constraint.sqltext)))
-        elif isinstance(constraint, (sa.UniqueConstraint, sa.PrimaryKeyConstraint)):
+        elif isinstance(constraint, sa.UniqueConstraint | sa.PrimaryKeyConstraint):
             constraints.add((type(constraint).__name__, tuple(c.name for c in constraint.columns)))
     columns = {
         c.name: (str(c.type.compile(dialect=postgresql.dialect())), c.nullable)

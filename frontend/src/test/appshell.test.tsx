@@ -48,12 +48,12 @@ beforeEach(() => {
 })
 
 describe('AppShell navigation', () => {
-  it('renders four labelled groups and twenty-two links, in Vietnamese', () => {
+  it('renders four labelled groups and twenty-three links, in Vietnamese', () => {
     renderShell()
     const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' })
     expect(within(nav).getAllByRole('heading', { level: 2 })).toHaveLength(4)
     expect(NAV_GROUPS).toHaveLength(4)
-    expect(within(nav).getAllByRole('link')).toHaveLength(22)
+    expect(within(nav).getAllByRole('link')).toHaveLength(23)
     for (const label of [
       'Tài khoản quảng cáo',
       'Trang Fanpage',
@@ -154,7 +154,7 @@ describe('AppShell mobile menu (Sheet)', () => {
     const opener = screen.getByRole('button', { name: 'Mở menu điều hướng' })
     await userEvent.click(opener)
     const dialog = await screen.findByRole('dialog', { name: 'Menu điều hướng' })
-    expect(within(dialog).getAllByRole('link')).toHaveLength(22)
+    expect(within(dialog).getAllByRole('link')).toHaveLength(23)
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(opener).toHaveFocus()
