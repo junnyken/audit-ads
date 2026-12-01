@@ -648,8 +648,8 @@ const PHRASE_PAIRS: Array<[string, string]> = [
     "Open Meta Connections to review the latest asset discovery scan."
   ],
   [
-    "Token đã hết hạn — Hãy dán lại Token mới ở thanh Đồng bộ phía trên.",
-    "Token has expired — Please paste a fresh Token in the Quick Sync bar above."
+    "Đề xuất: Quyền đọc đã hết hạn. Xác nhận nguồn đọc của kết nối trước khi gia hạn, rồi kiểm tra lại.",
+    "Suggested action: Reader access has expired. Confirm the connection’s reader source before renewing access, then check again."
   ],
   [
     "Meta Access Token (Tự động đổi sang Token 60 ngày & lưu két mã hoá)",
@@ -692,8 +692,8 @@ const PHRASE_PAIRS: Array<[string, string]> = [
     "Account held ADMIN role in the previous scan but is now "
   ],
   [
-    "Không tìm thấy mã BM này hoặc Via đọc chưa được cấp quyền vào BM.",
-    "BM ID not found or the reader Via does not have permission on this BM."
+    "Chưa xác nhận được BM từ cấu hình hiện tại (not_configured).",
+    "The current configuration did not confirm a BM (not_configured)."
   ],
   [
     "Rà soát quyền Quản trị viên (Admin): Phát hiện rủi ro phân quyền.",
@@ -784,8 +784,8 @@ const PHRASE_PAIRS: Array<[string, string]> = [
     "Official Google Chrome Extension · v2.10.2 Pro (Anti-Passkey)"
   ],
   [
-    "Token thiếu quyền đọc BM (ads_read / business_management).",
-    "Token is missing BM read permissions (ads_read / business_management)."
+    "Meta từ chối quyền truy cập (permission_missing).",
+    "Meta refused access (permission_missing)."
   ],
   [
     "Xác nhận Business Manager: Chưa gắn hoặc chưa xác nhận BM.",

@@ -14,6 +14,7 @@ import { DiscoveryOverview } from '../components/meta/DiscoveryOverview'
 import { ReaderCredentialsSection } from '../components/meta/ReaderCredentialsSection'
 import { ConnectionReaderSwitch } from '../components/meta/ConnectionReaderSwitch'
 import { ReaderSourceBadge, readerSourceNote } from '../components/meta/ReaderSource'
+import { I18nProvider } from '../i18n'
 import { readerSourceLabel } from '../lib/metaReaders'
 import { ApiError } from '../lib/api'
 import { vi as viDict } from '../i18n/vi'
@@ -357,6 +358,7 @@ describe('Meta connections page: writes', () => {
         [
           connectionFixture({
             reader_source: 'business_specific',
+            last_capability_check_at: '2026-11-28T00:00:00Z',
             capabilities: { list_business_managers: true, create_ad_account: false, share_ad_account_access: true, share_pixel_access: false, reason: null },
           }),
         ],
@@ -365,7 +367,7 @@ describe('Meta connections page: writes', () => {
     mountConnections()
     expect((await screen.findAllByText('Được phép'))[0].className).not.toMatch(SUCCESS)
     expect(screen.getByText('Reader riêng cho Business Manager này').className).not.toMatch(SUCCESS)
-    expect(screen.getByText('Không được phép').className).toContain('tone-attention')
+    expect(screen.getByText('Chưa thể xác minh').className).toContain('tone-caution')
   })
 
   it('imports a discovered account only after an AlertDialog, then reads the result back', async () => {
@@ -1044,5 +1046,92 @@ describe('accessibility (axe, colour-contrast off because jsdom has no layout)',
     const { container } = wrap(<DiscoveryOverview isOwner />)
     await screen.findByText('Chưa có kết nối Meta để đọc')
     expect((await axe(container, options)).violations).toEqual([])
+  })
+})
+
+describe('capability evidence and expired-reader guidance', () => {
+  const capabilities = (reason: string | null, allowed = false) => ({
+    list_business_managers: allowed, create_ad_account: allowed,
+    share_ad_account_access: allowed, share_pixel_access: allowed, reason,
+  })
+  function show(reason: string | null, over: Partial<MetaConnection> = {}, allowed = false) {
+    mockApi([[/\/meta-connections$/, [connectionFixture({
+      capabilities: capabilities(reason, allowed),
+      last_capability_check_at: '2026-11-28T00:00:00Z', ...over,
+    })]]])
+    return mountConnections()
+  }
+  it.each(['token_expired', 'timeout', 'rate_limited', 'provider_server_error', 'unknown_error', 'not_configured'])('%s is unavailable evidence, not a permission denial', async (reason) => {
+    const { container } = show(reason)
+    expect(await screen.findAllByText('Chưa thể xác minh')).toHaveLength(3)
+    expect(screen.queryByText('Không được phép')).toBeNull()
+    expect(screen.queryByText('Được phép')).toBeNull()
+    expect(container.textContent).not.toMatch(/dán|paste|ads_read|business_management/i)
+    if (reason === 'token_expired') expect(screen.getByText(/Đề xuất:.*cấu hình máy chủ/)).toBeInTheDocument()
+    expect(apiMock.post).not.toHaveBeenCalled()
+  })
+  it('preserves explicit permission refusal', async () => {
+    show('permission_missing')
+    expect(await screen.findAllByText('Không được phép')).toHaveLength(3)
+    expect(screen.queryByText('Chưa thể xác minh')).toBeNull()
+  })
+  it('keeps never checked distinct even if boolean data exists', async () => {
+    show(null, { last_capability_check_at: null }, true)
+    expect(await screen.findAllByText('Chưa kiểm tra')).toHaveLength(3)
+    expect(screen.queryByText('Được phép')).toBeNull()
+  })
+  it('shows verified allowed evidence neutrally', async () => {
+    show(null, {}, true)
+    const badges = await screen.findAllByText('Được phép')
+    expect(badges).toHaveLength(3)
+    for (const badge of badges) expect(badge.className).not.toMatch(SUCCESS)
+  })
+  it('preserves confirmed read access with unsupported writes', async () => {
+    show('not_supported', { capabilities: { ...capabilities('not_supported'), list_business_managers: true } })
+    expect(await screen.findByText('Được phép')).toBeInTheDocument()
+    expect(screen.getAllByText('Không được hỗ trợ trong bản này')).toHaveLength(2)
+    expect(screen.queryByText(/Đang hoạt động|An toàn chống/)).toBeNull()
+  })
+  it('does not trust a positive boolean paired with a failed check', async () => {
+    show('token_expired', {}, true)
+    expect(await screen.findAllByText('Chưa thể xác minh')).toHaveLength(3)
+    expect(screen.queryByText('Được phép')).toBeNull()
+  })
+  it.each(['vault', 'vault_reconnect_required'] as const)('suggests reconnect only for %s', async (reader_source) => {
+    show('token_expired', { reader_source })
+    expect(await screen.findByText(/Đề xuất:.*Kết nối lại tài khoản Facebook đọc này/)).toBeInTheDocument()
+    expect(screen.queryByText(/Đề xuất:.*cấu hình máy chủ/)).toBeNull()
+  })
+  it('does not invent a renewal path for an unknown reader source', async () => {
+    show('token_expired', { reader_source: 'none' })
+    expect(await screen.findByText(/Đề xuất:.*Xác nhận nguồn đọc/)).toBeInTheDocument()
+  })
+  it('keeps authentication verification disabled when login is not configured', async () => {
+    mockApi([[/\/meta-reader-credentials$/, listFixture({ configured: false, unavailable_reason: 'not_configured' })]])
+    wrap(<ReaderCredentialsSection isOwner />, '/settings')
+    const check = await screen.findByRole('button', { name: 'Kiểm lại' })
+    expect(check).toBeDisabled()
+    await userEvent.setup().click(check)
+    expect(apiMock.post).not.toHaveBeenCalled()
+  })
+})
+
+
+describe('English capability guidance', () => {
+  it('renders the proposed renewal advice and unknown verdict in English', async () => {
+    localStorage.setItem('adsops.language', 'en')
+    try {
+      mockApi([[/\/meta-connections$/, [connectionFixture({
+        last_capability_check_at: '2026-11-28T00:00:00Z',
+        capabilities: { list_business_managers: false, create_ad_account: false, share_ad_account_access: false, share_pixel_access: false, reason: 'token_expired' },
+      })]]])
+      wrap(<I18nProvider><MetaConnections /></I18nProvider>)
+      expect(await screen.findAllByText('Cannot verify yet')).toHaveLength(3)
+      expect(screen.getByText(/Suggested action:.*server configuration/)).toBeInTheDocument()
+      expect(screen.queryByText('Not allowed')).toBeNull()
+      expect(screen.queryByText(/paste a fresh/i)).toBeNull()
+    } finally {
+      localStorage.removeItem('adsops.language')
+    }
   })
 })

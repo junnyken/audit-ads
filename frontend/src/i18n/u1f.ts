@@ -158,6 +158,11 @@ export const u1fVi = {
   'mc.cap.allowed': 'Được phép',
   'mc.cap.notAllowed': 'Không được phép',
   'mc.cap.notChecked': 'Chưa kiểm tra',
+  'mc.cap.unverified': 'Chưa thể xác minh',
+  'mc.cap.unsupported': 'Không được hỗ trợ trong bản này',
+  'mc.guidance.reconnect': 'Đề xuất: Quyền đọc đã hết hạn. Kết nối lại tài khoản Facebook đọc này trong Cài đặt → Tài khoản đọc Meta, rồi kiểm tra lại.',
+  'mc.guidance.serverReader': 'Đề xuất: Quyền đọc đã hết hạn. Nhờ người vận hành gia hạn quyền đọc trong cấu hình máy chủ cho nguồn đọc này, rồi kiểm tra lại.',
+  'mc.guidance.expired': 'Đề xuất: Quyền đọc đã hết hạn. Xác nhận nguồn đọc của kết nối trước khi gia hạn, rồi kiểm tra lại.',
 
   // ---- connection workspace --------------------------------------------------------------------
   'ws.breadcrumb': 'Đường dẫn',
@@ -563,6 +568,11 @@ export const u1fEn = {
   'mc.cap.allowed': 'Allowed',
   'mc.cap.notAllowed': 'Not allowed',
   'mc.cap.notChecked': 'Not checked yet',
+  'mc.cap.unverified': 'Cannot verify yet',
+  'mc.cap.unsupported': 'Not supported in this build',
+  'mc.guidance.reconnect': 'Suggested action: Reader access has expired. Reconnect this Facebook reader in Settings → Meta readers, then check again.',
+  'mc.guidance.serverReader': 'Suggested action: Reader access has expired. Ask the operator to renew access in the server configuration for this reader source, then check again.',
+  'mc.guidance.expired': 'Suggested action: Reader access has expired. Confirm the connection’s reader source before renewing access, then check again.',
 
   'ws.breadcrumb': 'Breadcrumb',
   'ws.intro':

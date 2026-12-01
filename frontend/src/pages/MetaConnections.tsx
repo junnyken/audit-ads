@@ -15,26 +15,22 @@ import { ReaderSourceBadge } from '../components/meta/ReaderSource'
 import { ConnectionReaderSwitch } from '../components/meta/ConnectionReaderSwitch'
 import { AutomationBadge, AutomationControls, automationOf } from '../components/meta/AutomationControls'
 import { ReadBackNote, type ReadBack } from '../components/meta/confirm'
+import { capabilityGuidanceKey, capabilityState } from '../lib/metaReaders'
 import { formatDateTime } from '../lib/format'
 import { useI18n } from '../i18n'
 import { useEnumLabel } from '../i18n/labels'
 import { EnvironmentBadge } from '../components/meta/EnvironmentBadge'
 import { launchInAssignedChromeProfile } from '../lib/chromeProfileLauncher'
 
-function CapabilityRow({ label, allowed }: { label: string; allowed: boolean | undefined }) {
+function CapabilityRow({ label, connection, allowed }: { label: string; connection: MetaConnection; allowed: boolean | undefined }) {
   const { t } = useI18n()
+  const state = capabilityState(connection, allowed)
   return (
     <div className="flex items-center justify-between gap-2 text-sm">
       <span className="text-ink-muted">{label}</span>
-      {allowed === undefined ? (
-        <span className="text-ink-faint">{t('mc.cap.notChecked')}</span>
-      ) : allowed ? (
-        // A capability the last check found allowed is a measurement at one moment, not a
-        // promise: neutral, never the success tone.
-        <Badge tone="neutral">{t('mc.cap.allowed')}</Badge>
-      ) : (
-        <Badge tone="attention">{t('mc.cap.notAllowed')}</Badge>
-      )}
+      <Badge tone={state === 'notAllowed' ? 'attention' : state === 'unverified' ? 'caution' : 'neutral'}>
+        {t(`mc.cap.${state}`)}
+      </Badge>
     </div>
   )
 }
@@ -42,6 +38,7 @@ function CapabilityRow({ label, allowed }: { label: string; allowed: boolean | u
 function ConnectionCard({ connection }: { connection: MetaConnection }) {
   const { t, language } = useI18n()
   const queryClient = useQueryClient()
+  const guidanceKey = capabilityGuidanceKey(connection)
   const check = useMutation({
     mutationFn: () => api.post<MetaConnection>(`/api/v1/meta-connections/${connection.id}/check-capability`),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['meta-connections'] }),
@@ -75,38 +72,15 @@ function ConnectionCard({ connection }: { connection: MetaConnection }) {
           <ReaderSourceBadge source={connection.reader_source} readerLabel={connection.reader_credential?.label} />
         </div>
         <ConnectionReaderSwitch connection={connection} />
-        {connection.capabilities?.list_business_managers && connection.capabilities?.reason === 'not_supported' ? (
-          <div className="space-y-2 rounded-lg border border-line bg-surface-muted/30 p-2.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-ink-muted">Đọc danh sách BM, TKQC, Dư nợ &amp; Pixel:</span>
-              <Badge tone="positive">🟢 Đang hoạt động (Được phép)</Badge>
-            </div>
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-ink-muted">Chế độ Tạo TKQC &amp; Phân quyền BM:</span>
-              <Badge tone="info">🛡️ Khóa Ghi API (Thao tác trên Chrome của Via)</Badge>
-            </div>
-            <p className="text-[11px] leading-relaxed text-ink-muted">
-              💡 <strong>An toàn chống Die BM:</strong> Server chỉ gọi lệnh đọc (<code>GET</code>) để tránh Meta quét lệch IP khi tạo/share tài sản. Khi cần tạo TKQC hoặc phân quyền, hãy bấm <strong>🚀 Mở BM trên Chrome</strong> bên dưới.
-            </p>
-          </div>
-        ) : (
-          <>
-            <CapabilityRow label={t('mc.cap.list')} allowed={connection.capabilities?.list_business_managers} />
-            <CapabilityRow label={t('mc.cap.create')} allowed={connection.capabilities?.create_ad_account} />
-            <CapabilityRow label={t('mc.cap.share')} allowed={connection.capabilities?.share_ad_account_access} />
-            {connection.capabilities?.reason && (
-              <p className="text-xs text-tone-attention-fg">
-                {connection.capabilities.reason === 'token_expired'
-                  ? '⚠️ Token đã hết hạn — Hãy dán lại Token mới ở thanh Đồng bộ phía trên.'
-                  : connection.capabilities.reason === 'permission_missing'
-                    ? '⚠️ Token thiếu quyền đọc BM (ads_read / business_management).'
-                    : connection.capabilities.reason === 'not_configured'
-                      ? '⚠️ Không tìm thấy mã BM này hoặc Via đọc chưa được cấp quyền vào BM.'
-                      : t('mc.card.reason', { reason: connection.capabilities.reason })}
-              </p>
-            )}
-          </>
+        <CapabilityRow label={t('mc.cap.list')} connection={connection} allowed={connection.capabilities?.list_business_managers} />
+        <CapabilityRow label={t('mc.cap.create')} connection={connection} allowed={connection.capabilities?.create_ad_account} />
+        <CapabilityRow label={t('mc.cap.share')} connection={connection} allowed={connection.capabilities?.share_ad_account_access} />
+        {connection.capabilities?.reason && (
+          <p className="text-xs text-tone-attention-fg">
+            {t('mc.card.reason', { reason: connection.capabilities.reason })}
+          </p>
         )}
+        {guidanceKey && <p className="text-xs text-ink-muted">{t(guidanceKey)}</p>}
         {check.isError && (
           <ErrorState title={t('mc.card.checkFailed')} error={check.error} noPermissionText={t('confirm.noPermission')} compact />
         )}

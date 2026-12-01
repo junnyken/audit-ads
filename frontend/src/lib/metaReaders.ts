@@ -1,7 +1,7 @@
 import { getActiveLanguage, translate } from '../i18n'
 import type { Language, TranslationKey, TranslationVars } from '../i18n'
 import type { Tone } from './readiness'
-import type { NotObservableReason, ReaderCredentialState } from './types'
+import type { MetaConnection, NotObservableReason, ReaderCredentialState } from './types'
 
 /**
  * O4. Which tone each credential state is painted with — decided here, painted by tokens.
@@ -80,4 +80,28 @@ export function readerSourceLabel(
       // A source the client does not know is shown as the code the server sent, not guessed.
       return source
   }
+}
+
+/** A failed read supplies no permission verdict. The provider confirms reads with
+ * not_supported because writes are unavailable; permission_missing is an explicit refusal. */
+export function capabilityState(connection: MetaConnection, allowed: boolean | undefined) {
+  if (!connection.last_capability_check_at || allowed === undefined) return 'notChecked'
+  const reason = connection.capabilities?.reason
+  if (allowed === true && (!reason || reason === 'not_supported')) return 'allowed'
+  if (allowed === false && reason === 'permission_missing') return 'notAllowed'
+  if (allowed === false && reason === 'not_supported') return 'unsupported'
+  return 'unverified'
+}
+
+/** Source metadata decides the remedy; an expired server reader cannot be repaired by
+ * reconnecting an unrelated vault credential. Unknown sources get no invented remedy. */
+export function capabilityGuidanceKey(connection: MetaConnection) {
+  if (connection.capabilities?.reason !== 'token_expired') return null
+  if (connection.reader_source === 'vault' || connection.reader_source === 'vault_reconnect_required') {
+    return 'mc.guidance.reconnect' as const
+  }
+  if (connection.reader_source === 'business_specific' || connection.reader_source === 'server_default') {
+    return 'mc.guidance.serverReader' as const
+  }
+  return 'mc.guidance.expired' as const
 }
