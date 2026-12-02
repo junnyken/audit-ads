@@ -453,16 +453,15 @@ export default function FacebookAccounts() {
                 title={`AdsOps Desktop Pro đang chạy ngầm tại 127.0.0.1:${bridgeProbe.port || 17890}`}
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-tone-positive-fg" aria-hidden="true" />
-                <span>App Windows v{bridgeProbe.version || '5.1.0'} Đang Chạy</span>
+                <span>App Windows v{bridgeProbe.version || t('desktopDownload.unknownVersion')} Đang Chạy</span>
               </span>
             )}
-            <button
-              type="button"
-              disabled title={t('honest.facebook.automationUnavailable')}
+            <a
+              href="/chrome-extension#desktop-downloads"
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-xs font-semibold text-ink transition hover:border-line-strong hover:bg-surface-muted"
             >
-              Tải App Windows v5.1 (.zip)
-            </button>
+              {t('desktopDownload.link')}
+            </a>
             <Button
               type="button"
               variant="secondary"

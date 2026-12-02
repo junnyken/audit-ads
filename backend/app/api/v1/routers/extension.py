@@ -35,6 +35,7 @@ from app.services.ip_shield import (
     consume_desktop_download_ticket,
     enforce_daily_ip_quota,
     get_desktop_release_manifest,
+    get_desktop_release_metadata,
     get_desktop_release_zip_path,
     issue_desktop_download_ticket,
     render_watermarked_extension_bundle,
@@ -357,6 +358,13 @@ def desktop_release_meta(ctx: Ctx) -> dict[str, Any]:
     """Authenticated version metadata replacing unauthenticated /downloads/*.json."""
     _ = ctx
     return get_desktop_release_manifest()
+
+
+@router.get("/desktop-release-status")
+def desktop_release_status(ctx: Ctx) -> dict[str, Any]:
+    """Authenticated sanitized verification status for the new website card."""
+    _ = ctx
+    return get_desktop_release_metadata()
 
 
 @router.get("/desktop-release")

@@ -1,3 +1,4 @@
+import { desktopDownloadVi } from './desktopDownload'
 import { groupsVi } from './groups'
 import { readSyncVi } from './readSync'
 import { extensionProvenanceVi } from './extensionProvenance'
@@ -29,6 +30,7 @@ import { u1fVi } from './u1f'
 import { f1Vi } from './f1'
 
 export const vi = {
+  ...desktopDownloadVi,
   ...groupsVi,
   ...readSyncVi,
   ...extensionProvenanceVi,

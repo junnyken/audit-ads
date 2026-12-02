@@ -1,3 +1,4 @@
+import { DesktopReleaseCard } from '../components/DesktopReleaseCard'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
@@ -44,6 +45,7 @@ export default function ChromeExtension() {
 
   return (
     <div className="space-y-6">
+      <DesktopReleaseCard />
       <Card>
         <CardHeader><CardTitle>{text('extensionProvenance.title')}</CardTitle></CardHeader>
         <CardContent className="space-y-4">

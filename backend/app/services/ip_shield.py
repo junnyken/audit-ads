@@ -56,6 +56,46 @@ def get_desktop_release_manifest() -> dict[str, Any]:
         return {"version": "5.1.0", "ext_version": "2.11.0"}
 
 
+def get_desktop_release_metadata() -> dict[str, Any]:
+    """Public allowlist only. Manifest assertions are not publisher verification.
+
+    No independently verified signing/release policy exists in this service yet.
+    Hash agreement establishes byte integrity only, never download eligibility.
+    """
+    manifest: dict[str, Any] = {}
+    try:
+        parsed = json.loads(_DESKTOP_MANIFEST_PATH.read_text(encoding="utf-8"))
+        if isinstance(parsed, dict):
+            manifest = parsed
+    except (OSError, ValueError):
+        pass
+    version = manifest.get("version")
+    version = version if isinstance(version, str) and re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", version) else None
+    expected = manifest.get("sha256")
+    expected = expected.lower() if isinstance(expected, str) and re.fullmatch(r"[0-9a-fA-F]{64}", expected) else None
+    digest = None
+    present = False
+    try:
+        with get_desktop_release_zip_path().open("rb") as archive:
+            present = True
+            checksum = hashlib.sha256()
+            for chunk in iter(lambda: archive.read(1024 * 1024), b""):
+                checksum.update(chunk)
+            digest = checksum.hexdigest()
+    except OSError:
+        pass
+    checksum_status = "unknown" if not digest or not expected else ("matched" if hmac.compare_digest(digest, expected) else "mismatch")
+    status = "missing" if not present else ("checksum_mismatch" if checksum_status == "mismatch" else ("checksum_unknown" if checksum_status == "unknown" else "unverified"))
+    return {
+        "version": version,
+        "available": False,
+        "sha256": digest,
+        "checksum_status": checksum_status,
+        "trust_state": "unverified",
+        "status": status,
+    }
+
+
 def _load_extension_template() -> dict[str, Any]:
     global _CACHED_TEMPLATE
     with _TEMPLATE_LOCK:

@@ -1,3 +1,4 @@
+import { desktopDownloadEn } from './desktopDownload'
 import { groupsEn } from './groups'
 import { readSyncEn } from './readSync'
 import { extensionProvenanceEn } from './extensionProvenance'
@@ -16,6 +17,7 @@ import { f1En } from './f1'
 import type { TranslationKey } from './types'
 
 export const en = {
+  ...desktopDownloadEn,
   ...groupsEn,
   ...readSyncEn,
   ...extensionProvenanceEn,
