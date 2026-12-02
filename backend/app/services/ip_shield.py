@@ -60,7 +60,7 @@ def get_desktop_release_metadata() -> dict[str, Any]:
     """Public allowlist only. Manifest assertions are not publisher verification.
 
     No independently verified signing/release policy exists in this service yet.
-    Hash agreement establishes byte integrity only, never download eligibility.
+    Hash agreement permits explicit experimental download only, never stable eligibility.
     """
     manifest: dict[str, Any] = {}
     try:
@@ -89,6 +89,7 @@ def get_desktop_release_metadata() -> dict[str, Any]:
     return {
         "version": version,
         "available": False,
+        "experimental_download_available": bool(present and checksum_status == "matched" and version),
         "sha256": digest,
         "checksum_status": checksum_status,
         "trust_state": "unverified",

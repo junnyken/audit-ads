@@ -29,10 +29,10 @@ def release(tmp_path, monkeypatch):
     return archive, manifest
 
 
-def test_matching_hash_and_manifest_signing_claim_never_enable_download(release):
+def test_matching_hash_enables_only_experimental_download(release):
     result = extension.desktop_release_status(SimpleNamespace())
     assert result == {
-        'version': '5.1.0', 'available': False,
+        'version': '5.1.0', 'available': False, 'experimental_download_available': True,
         'sha256': hashlib.sha256(release[0].read_bytes()).hexdigest(),
         'checksum_status': 'matched', 'trust_state': 'unverified', 'status': 'unverified',
     }
@@ -52,6 +52,7 @@ def test_metadata_failure_states(release, kind, status):
     result = ip_shield.get_desktop_release_metadata()
     assert result['available'] is False
     assert result['status'] == status
+    assert result['experimental_download_available'] is False
     if kind in ('bad_manifest', 'list_manifest'):
         assert result['version'] is None
 
@@ -149,3 +150,13 @@ def test_unauthorized_metadata_and_ticket_expose_nothing(release):
             response = getattr(client, method)(f'/api/v1/extension/{path}')
             assert response.status_code == 401
             assert response.json() == {'detail': 'Sign in required'}
+
+
+def test_invalid_version_blocks_experimental_download(release):
+    manifest = json.loads(release[1].read_text())
+    manifest['version'] = 'invalid'
+    release[1].write_text(json.dumps(manifest))
+    result = ip_shield.get_desktop_release_metadata()
+    assert result['checksum_status'] == 'matched'
+    assert result['experimental_download_available'] is False
+    assert result['available'] is False
