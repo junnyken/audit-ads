@@ -2,13 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ChromeExtension from '../pages/ChromeExtension'
-import { extensionProvenanceEn } from '../i18n/extensionProvenance'
+import { en } from '../i18n/en'
 import { rawSnapshotValue, safeStoredNetworkReference } from '../lib/extensionProvenance'
 const mocks = vi.hoisted(() => ({ get: vi.fn(), profiles: vi.fn(), launch: vi.fn(), bundle: vi.fn() }))
 vi.mock('../lib/api', () => ({ api: { get: mocks.get } }))
 vi.mock('../lib/chromeProfileLauncher', () => ({ fetchRealLocalChromeProfiles: mocks.profiles, launchInAssignedChromeProfile: mocks.launch, downloadChromeExtensionZip: mocks.bundle }))
-vi.mock('../i18n', () => ({ useI18n: () => ({ t: (key: keyof typeof extensionProvenanceEn, vars?: Record<string, string | number>) => {
-  let value: string = extensionProvenanceEn[key]
+vi.mock('../i18n', () => ({ useI18n: () => ({ t: (key: keyof typeof en, vars?: Record<string, string | number>) => {
+  let value: string = en[key]
   for (const [name, replacement] of Object.entries(vars ?? {})) value = value.replace(`{${name}}`, String(replacement))
   return value
 } }) }))

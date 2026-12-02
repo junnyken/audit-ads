@@ -8,6 +8,9 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // Bound jsdom/axe concurrency; keep assertions and per-test deadlines unchanged.
+    maxWorkers: 2,
+    minWorkers: 1,
     setupFiles: ['./src/test/setup.ts'],
     server: { deps: { inline: [/@radix-ui/, /@floating-ui/] } },
   },
