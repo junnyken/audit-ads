@@ -1,0 +1,128 @@
+name: Desktop Windows experimental candidate
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'desktop/**'
+      - '!desktop/**/obj/**'
+      - '!desktop/**/bin/**'
+      - '!desktop/**/node_modules/**'
+      - '!desktop/**/dist/**'
+      - '!desktop/**/*.zip'
+      - '!desktop/artifacts/**'
+      - '.github/workflows/desktop-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.428'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/DesktopUi/package-lock.json
+      - name: Check Python launcher used by UI pack script
+        run: |
+          python --version
+          if ($LASTEXITCODE -ne 0) { throw 'pack-webui.mjs requires python on PATH' }
+      - name: Install Desktop UI dependencies
+        working-directory: desktop/DesktopUi
+        run: npm ci
+      - name: Desktop UI tests
+        working-directory: desktop/DesktopUi
+        run: npm test
+      - name: Desktop UI typecheck
+        working-directory: desktop/DesktopUi
+        run: npm run typecheck
+      - name: Build and pack exact Desktop UI
+        working-directory: desktop/DesktopUi
+        run: npm run build
+      - name: Portable auth state and groups contracts (no GUI login)
+        run: |
+          dotnet run --project desktop/tests/AuthContracts/AuthContracts.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw 'AuthContracts failed' }
+          dotnet run --project desktop/tests/GroupsContracts/GroupsContracts.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw 'GroupsContracts failed' }
+      - name: Publish unsigned Windows x64 candidate
+        run: >-
+          dotnet publish desktop/AdsOpsDesktop/AdsOpsDesktop.csproj
+          --configuration Release --runtime win-x64 --self-contained true
+          -p:PublishSingleFile=false -maxcpucount:2
+          --output "$env:RUNNER_TEMP/desktop-publish"
+      - name: Verify embedded UI bytes without executing the desktop application
+        run: |
+          $helper = Join-Path $env:RUNNER_TEMP 'verify-embedded-ui'
+          dotnet new console --framework net8.0 --output $helper
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot create metadata verifier' }
+          @'
+          using System.Reflection.Metadata;
+          using System.Reflection.PortableExecutable;
+          using System.Security.Cryptography;
+          using var stream = File.OpenRead(args[0]);
+          using var pe = new PEReader(stream);
+          var md = pe.GetMetadataReader();
+          var resources = pe.PEHeaders.CorHeader!.ResourcesDirectory;
+          var matches = md.ManifestResources.Select(h => md.GetManifestResource(h))
+              .Where(r => md.GetString(r.Name).EndsWith(".webui_bundle.zip", StringComparison.Ordinal)).ToArray();
+          if (matches.Length != 1 || !matches[0].Implementation.IsNil)
+              throw new Exception("Expected one embedded webui_bundle.zip");
+          var block = pe.GetSectionData(resources.RelativeVirtualAddress);
+          var reader = block.GetReader(checked((int)matches[0].Offset), block.Length - checked((int)matches[0].Offset));
+          var embedded = reader.ReadBytes(reader.ReadInt32());
+          var expected = File.ReadAllBytes(args[1]);
+          if (!embedded.AsSpan().SequenceEqual(expected)) throw new Exception("Embedded UI differs from this build's ZIP");
+          Console.WriteLine("Exact embedded UI SHA256: " + Convert.ToHexString(SHA256.HashData(embedded)));
+          '@ | Set-Content (Join-Path $helper 'Program.cs')
+          dotnet run --project $helper -- "$env:RUNNER_TEMP/desktop-publish/AdsOpsDesktop.dll" "$env:GITHUB_WORKSPACE/desktop/AdsOpsDesktop/webui_bundle.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded UI verification failed' }
+      - name: Check unsigned status and package with warning manifest
+        run: |
+          $publish = Join-Path $env:RUNNER_TEMP 'desktop-publish'
+          $exe = Join-Path $publish 'AdsOpsDesktop.exe'
+          $signature = Get-AuthenticodeSignature $exe
+          if ($signature.Status -ne 'NotSigned') { throw "Expected unsigned candidate; got $($signature.Status)" }
+          $uiHash = (Get-FileHash desktop/AdsOpsDesktop/webui_bundle.zip -Algorithm SHA256).Hash
+          $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $manifest = [ordered]@{
+            warning = 'EXPERIMENTAL UNSIGNED CI TEST ARTIFACT. Not a trusted or stable release.'
+            sourceSHA = $env:GITHUB_SHA
+            runId = $env:GITHUB_RUN_ID
+            assemblyVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
+            signatureState = [string]$signature.Status
+            windowsGUI = 'not_tested'
+            authentication = 'portable contracts only; GUI login not tested'
+            embeddedUI = 'exact byte match verified against this run UI build'
+            webuiSHA256 = $uiHash
+            executableSHA256 = $exeHash
+          }
+          $manifest | ConvertTo-Json | Set-Content (Join-Path $publish 'CANDIDATE-WARNING.json')
+          $artifactDir = Join-Path $env:RUNNER_TEMP 'desktop-artifact'
+          New-Item -ItemType Directory -Path $artifactDir | Out-Null
+          $zip = Join-Path $artifactDir "AdsOpsDesktop-experimental-$env:GITHUB_SHA.zip"
+          Compress-Archive -Path "$publish/*" -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          "$hash  $([IO.Path]::GetFileName($zip))" | Set-Content "$zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AdsOpsDesktop-experimental-${{ github.sha }}
+          path: ${{ runner.temp }}/desktop-artifact/*
+          if-no-files-found: error
+          retention-days: 3
