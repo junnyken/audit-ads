@@ -1,15 +1,18 @@
 {
-    "version":  "5.1.0",
-    "min_supported_version":  "4.2.0",
-    "ext_version":  "2.11.0",
-    "authenticode_signed":  true,
-    "download_url":  "https://adsops-app.vibe.tinhgon.xyz/downloads/AdsOps-Desktop-Pro-latest.zip",
-    "mirror_urls":  [
-                        "https://adsops-app.vibe.tinhgon.xyz/downloads/AdsOps-Desktop-Pro-latest.zip",
-                        "https://adsops-app.vibe.tinhgon.xyz/downloads/AdsOps-Desktop-Pro-v2.3.zip"
-                    ],
-    "sha256":  "2fabd1b7016b7504a6402980c1cfdb93c25b52954b46343dec622c8b21bc8bb6",
-    "size_bytes":  67348469,
-    "published_at":  "2026-11-23T08:33:31.8965189Z",
-    "release_notes":  "AdsOps Desktop Pro v5.1.0 (Hybrid AI Policy \u0026 Content Studio + Multi-Layer Via Role Guardrail + Companion Extension v2.11.0)."
+  "version": "5.1.0",
+  "min_supported_version": "4.2.0",
+  "ext_version": "2.11.0",
+  "channel": "experimental",
+  "source_commit": "3d23a1e724169454f225cdbc23fee0fec39e3616",
+  "authenticode_signed": false,
+  "signature_state": "unsigned",
+  "windows_runtime_acceptance": "not_tested",
+  "download_url": "/api/v1/extension/desktop-release",
+  "mirror_urls": [],
+  "ticket_required": true,
+  "sha256": "a9e66e640985b508e5c29756653a5e4ff5b97f2fe68aadefbc14f7e7a0d305d2",
+  "executable_sha256": "f5c9ff342ff799540a4a04564a61260707cbc3b23a6b99c4c4b437f9ca95d9e4",
+  "ui_bundle_sha256": "4e778a9478788f14a17eb18f3e5d9e1e066986e358c509f9c09791d1d8a8d7f8",
+  "size_bytes": 67256708,
+  "release_notes": "Experimental P0/P1 build from 3d23a1e: verified-session state, safe auth diagnostics, cloud Group read and draft checks. Assembly version remains 5.1.0; identify this build by source commit and SHA-256. Unsigned; Windows GUI acceptance has not run. Not a stable release. No automatic follower-invite capability is certified."
 }
