@@ -59,6 +59,7 @@ const NAV_SECTIONS: Array<{ id: string; title: string; items: NavItemDef[] }> = 
     title: 'Tài sản & Hồ sơ',
     items: [
       { key: 'vias', label: 'Hồ sơ & Via', icon: Users, badgeKey: 'vias' },
+      { key: 'groups', label: 'Groups Cloud', icon: Users },
       { key: 'pages_bm', label: 'Fanpage & BM', icon: FileText },
       { key: 'ad_accounts', label: 'Tài khoản QC', icon: BarChart3 },
     ],
@@ -125,6 +126,8 @@ function getBreadcrumbMeta(state: AppShellWebStateDto): { group: string; title: 
         title: 'Ngân sách & Thành viên',
         subtitle: `${state.retainers.length} hợp đồng · ${state.teamMembers.length} thành viên`,
       }
+    case 'groups':
+      return { group: 'Tài sản & Hồ sơ', title: 'Groups Cloud', subtitle: 'Danh mục và kiểm tra bản nháp trên Cloud' }
     case 'settings':
       return {
         group: 'Hệ thống',

@@ -1328,3 +1328,5 @@ establish ad eligibility. Proposed bilingual wording is marked awaiting approval
 Group management/join is not implemented in audited dashboard/API/extension routes;
 legacy desktop browse_groups only navigates to the Group feed. No menu added.
 See docs/AUDIT_BEFORE_BUILD_FANPAGE_TRUTHFUL_UI.md for limits and residuals.
+
+2026-12-02 — Desktop P0 source now distinguishes verified sessions from stored JWTs; Windows acceptance remains pending. See [P0 report](docs/DESKTOP_P0_AUTH_REPAIR.md).

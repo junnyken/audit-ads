@@ -27,6 +27,7 @@ public sealed class AdsOpsApiClient : IDisposable
     };
     private string _baseUrl = DesktopConfig.DefaultBackendUrl;
     private string _token = "";
+    internal Action<string>? SessionStatusChanged { get; set; }
     private string _installationId = "";
     private Func<Task<string?>>? _onUnauthorizedRefresh;
 
@@ -105,10 +106,37 @@ public sealed class AdsOpsApiClient : IDisposable
         return req;
     }
 
+    private async Task<HttpResponseMessage> SendObservingSessionAsync(HttpMethod method, string path, object? body, CancellationToken ct)
+    {
+        try { return await SendWithTransientRetryAsync(method, path, body, ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
+        {
+            if (path != "/api/v1/auth/login") SessionStatusChanged?.Invoke("offline");
+            if (path.StartsWith("/api/v1/auth/", StringComparison.Ordinal))
+                throw new HttpRequestException("Không thể kết nối Cloud. Vui lòng thử lại.");
+            throw;
+        }
+    }
+
+    private string ErrorDetail(int status, string path, string raw)
+    {
+        if (status == 401 && path != "/api/v1/auth/login") SessionStatusChanged?.Invoke("expired");
+        return path.StartsWith("/api/v1/auth/", StringComparison.Ordinal)
+            ? SafeApiError.Format(status, path, raw) : ExtractDetail(raw);
+    }
+
+    private InvalidOperationException ResponseFailure(int status, string path, string raw)
+    {
+        var detail = ErrorDetail(status, path, raw);
+        return path.StartsWith("/api/v1/auth/", StringComparison.Ordinal)
+            ? new SafeAuthApiException(detail)
+            : new InvalidOperationException($"API {status} ({path}): {detail}");
+    }
+
     private async Task<T> SendJsonAsync<T>(HttpMethod method, string relativePath, object? body = null, CancellationToken ct = default)
     {
         var sentToken = _token;
-        using var resp = await SendWithTransientRetryAsync(method, relativePath, body, ct).ConfigureAwait(false);
+        using var resp = await SendObservingSessionAsync(method, relativePath, body, ct).ConfigureAwait(false);
         var raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
         if (resp.StatusCode == HttpStatusCode.Unauthorized &&
@@ -139,12 +167,11 @@ public sealed class AdsOpsApiClient : IDisposable
 
             if (!string.IsNullOrWhiteSpace(refreshedToken))
             {
-                using var retryReq = BuildRequest(method, relativePath, body);
-                using var retryResp = await _http.SendAsync(retryReq, ct).ConfigureAwait(false);
+                using var retryResp = await SendObservingSessionAsync(method, relativePath, body, ct).ConfigureAwait(false);
                 var retryRaw = await retryResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 if (!retryResp.IsSuccessStatusCode)
                 {
-                    throw new InvalidOperationException($"API {(int)retryResp.StatusCode} ({relativePath}): {ExtractDetail(retryRaw)}");
+                    throw ResponseFailure((int)retryResp.StatusCode, relativePath, retryRaw);
                 }
                 return JsonSerializer.Deserialize<T>(retryRaw, JsonOpts)
                     ?? throw new InvalidOperationException($"Không đọc được JSON từ {relativePath}");
@@ -153,13 +180,15 @@ public sealed class AdsOpsApiClient : IDisposable
 
         if (!resp.IsSuccessStatusCode)
         {
-            var detail = ExtractDetail(raw);
+            var detail = ErrorDetail((int)resp.StatusCode, relativePath, raw);
             if (resp.StatusCode == HttpStatusCode.Conflict &&
                 raw.Contains("device_limit_reached", StringComparison.OrdinalIgnoreCase))
             {
                 throw new DeviceLimitReachedException(detail);
             }
-            throw new InvalidOperationException($"API {(int)resp.StatusCode} ({relativePath}): {detail}");
+            throw relativePath.StartsWith("/api/v1/auth/", StringComparison.Ordinal)
+                ? new SafeAuthApiException(detail)
+                : new InvalidOperationException($"API {(int)resp.StatusCode} ({relativePath}): {detail}");
         }
         return JsonSerializer.Deserialize<T>(raw, JsonOpts)
             ?? throw new InvalidOperationException($"Không đọc được JSON từ {relativePath}");

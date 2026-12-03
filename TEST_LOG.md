@@ -4183,3 +4183,5 @@ theme/keyboard/contrast verification run. Runtime spend, backup/restore, revisio
 and release/runtime identity remain open. Local checks do not close operational gates.
 Proposed wording retains [ĐỀ XUẤT — chờ duyệt] in vi/en. Existing .vibe dirt preserved;
 temporary dependency symlink removed after checks; no dependency install.
+
+2026-12-02 — Desktop P0: 6 targeted TypeScript contracts passed; helper typecheck passed. Full UI build failed with borrowed dependencies; C# contracts could not run without dotnet. No Windows/live verification. See [P0 report](docs/DESKTOP_P0_AUTH_REPAIR.md).

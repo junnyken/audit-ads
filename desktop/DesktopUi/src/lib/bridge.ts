@@ -1,3 +1,4 @@
+import { authPresentation } from './authState'
 import type { AppShellLiveTickDto, AppShellWebStateDto } from '@/types'
 
 export function sendDesktopCommand(action: string, payload?: Record<string, unknown>): void {
@@ -28,7 +29,10 @@ export function subscribeDesktopState(
       if (parsed.type === 'live_tick') {
         onLiveTick(parsed as AppShellLiveTickDto)
       } else if ('kpi' in parsed) {
-        onFullState(parsed as AppShellWebStateDto)
+        onFullState({
+          ...parsed,
+          isLoggedIn: authPresentation(parsed as AppShellWebStateDto).verified,
+        } as AppShellWebStateDto)
       }
     } catch (err) {
       console.error('[DesktopUi] Failed to parse host state payload', err)
@@ -101,6 +105,8 @@ export const PREVIEW_FALLBACK_STATE: AppShellWebStateDto = {
   activeView: 'overview',
   palette: 'obsidian',
   isLoggedIn: false,
+  authStatus: 'stored_unverified',
+  lastVerifiedAt: '',
   hasLoadedOnce: false,
   isBusy: false,
   isAuthExpired: false,

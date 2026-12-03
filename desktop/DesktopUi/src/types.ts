@@ -8,6 +8,7 @@ export type DesktopViewKey =
   | 'ad_accounts'
   | 'health_tokens'
   | 'workspace_ops'
+  | 'groups'
   | 'settings'
 
 export interface WebOptionDto {
@@ -620,6 +621,8 @@ export interface AppShellWebStateDto {
   activeView: DesktopViewKey
   palette: PaletteKey
   isLoggedIn: boolean
+  authStatus?: 'stored_unverified' | 'authenticating' | 'verified' | 'expired' | 'offline'
+  lastVerifiedAt?: string
   hasLoadedOnce: boolean
   isBusy: boolean
   isAuthExpired: boolean

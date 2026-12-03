@@ -36,6 +36,7 @@ import {
 import { StatusDot } from '@/components/ui/studio-primitives'
 import { Switch } from '@/components/ui/switch'
 import { sendDesktopCommand } from '@/lib/bridge'
+import { authPresentation } from '@/lib/authState'
 import { cn } from '@/lib/utils'
 import type { AppShellWebStateDto } from '@/types'
 
@@ -51,6 +52,7 @@ const CATEGORIES: Array<{ key: SettingsCategory; label: string; icon: typeof Clo
 
 export function SettingsTab({ state }: { state: AppShellWebStateDto }) {
   const s = state.settings
+  const auth = authPresentation(state)
   const [category, setCategory] = useState<SettingsCategory>('cloud')
 
   const [backendUrl, setBackendUrl] = useState(s.backendBaseUrl)
@@ -184,16 +186,19 @@ export function SettingsTab({ state }: { state: AppShellWebStateDto }) {
                 <div>
                   <h2 className="text-sm font-semibold text-foreground">Kết nối Cloud &amp; Tài khoản</h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Đăng nhập JWT mã hóa DPAPI 24/7 &amp; đồng bộ Asset từ AdsOps Cloud
+                    Phiên Cloud cần được máy chủ xác minh trước khi sử dụng
                   </p>
                 </div>
                 <StatusDot
-                  tone={state.isLoggedIn ? 'live' : 'muted'}
-                  label={state.isLoggedIn ? 'Đã kết nối' : 'Chưa đăng nhập'}
+                  tone={auth.verified ? 'live' : 'muted'}
+                  label={auth.label}
                   labelClassName="text-xs"
                 />
               </div>
 
+              <p className="text-xs text-muted-foreground">
+                Xác minh danh tính gần nhất: {state.lastVerifiedAt || 'Chưa có trong lần chạy này'}
+              </p>
               <div className="space-y-3">
                 <div>
                   <Label className="text-[11px] text-muted-foreground">Backend API URL</Label>
@@ -232,7 +237,7 @@ export function SettingsTab({ state }: { state: AppShellWebStateDto }) {
                   {s.authErrorMessage}
                 </div>
               )}
-              {s.authSuccessMessage && (
+              {s.authSuccessMessage && auth.verified && (
                 <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/8 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
                   {s.authSuccessMessage}
                 </div>
@@ -366,7 +371,7 @@ export function SettingsTab({ state }: { state: AppShellWebStateDto }) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-semibold text-foreground">
-                    Phiên Thiết bị Cloud ({s.deviceSessions.length})
+                    Phiên Thiết bị Cloud ({s.deviceSessions.length}){!auth.verified && ' — Bản lưu, chưa xác minh'}
                   </h3>
                   <p className="text-[11px] text-muted-foreground">Giám sát &amp; thu hồi phiên đăng nhập trên các máy khác</p>
                 </div>
@@ -374,6 +379,7 @@ export function SettingsTab({ state }: { state: AppShellWebStateDto }) {
                   variant="ghost"
                   size="sm"
                   className="h-7 text-xs text-rose-500 hover:bg-rose-500/10 hover:text-rose-500"
+                  disabled={!auth.verified}
                   onClick={() => sendDesktopCommand('logout_other_devices')}
                 >
                   <LogOut className="h-3.5 w-3.5" /> Thu hồi máy khác
@@ -389,7 +395,7 @@ export function SettingsTab({ state }: { state: AppShellWebStateDto }) {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="truncate text-xs font-medium text-foreground">{ds.title}</span>
-                          {ds.isCurrent && <StatusDot tone="live" label="HIỆN TẠI" labelClassName="font-mono text-[10px]" />}
+                          {ds.isCurrent && <StatusDot tone={auth.verified ? 'live' : 'muted'} label={auth.verified ? 'HIỆN TẠI' : 'BẢN LƯU'} labelClassName="font-mono text-[10px]" />}
                         </div>
                         <div className="truncate text-[11px] text-muted-foreground">{ds.subtitle}</div>
                       </div>
@@ -398,6 +404,7 @@ export function SettingsTab({ state }: { state: AppShellWebStateDto }) {
                           variant="outline"
                           size="sm"
                           className="h-7 text-xs"
+                          disabled={!auth.verified}
                           onClick={() => sendDesktopCommand('revoke_device_session', { sessionId: ds.id })}
                         >
                           Thu hồi

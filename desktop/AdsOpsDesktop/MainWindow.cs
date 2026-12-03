@@ -27,6 +27,7 @@ internal enum AppView
     AdAccounts,
     HealthTokens,
     WorkspaceOps,
+    Groups,
     Settings,
 }
 
@@ -117,6 +118,8 @@ internal sealed partial class MainWindow : Window
     private WorkstationMemorySnapshot? _workstationMem;
     private bool _isOfflineSnapshotMode;
     private bool _isAuthExpired;
+    private readonly AuthSessionState _authSession = new();
+    private string CurrentAuthStatus => _authSession.Status(_config.GetJwt(), _config.BackendBaseUrl, _config.UserEmail);
     private string _offlineSnapshotAt = "";
     private UpdateManifestDto? _latestUpdateManifest;
     private string _updateStatusText = "Chưa kiểm tra cập nhật trong phiên này.";
@@ -820,6 +823,8 @@ internal sealed partial class MainWindow : Window
 
     internal void ConfigureApiClient()
     {
+        _authSession.Bind(_config.GetJwt(), _config.BackendBaseUrl, _config.UserEmail);
+        _api.SessionStatusChanged = status => _authSession.Fail(status);
         var instId = _config.GetOrCreateInstallationId();
         _api.Configure(_config.BackendBaseUrl, _config.GetJwt(), TryAutoReloginAsync, instId);
     }
@@ -847,10 +852,12 @@ internal sealed partial class MainWindow : Window
         try
         {
             var res = await _api.LoginAsync(email, pwd).ConfigureAwait(false);
+            _authSession.Reset();
             _config.SetJwt(res.AccessToken);
+            _authSession.Bind(res.AccessToken, _config.BackendBaseUrl, _config.UserEmail);
             _config.Save();
             _isAuthExpired = false;
-            _ = Dispatcher.BeginInvoke(() => AppendLog($"🔑 Đã tự động gia hạn phiên đăng nhập Cloud cho '{email}'."));
+            _ = Dispatcher.BeginInvoke(() => AppendLog("Đã nhận phiên Cloud mới; cần xác minh lại danh tính."));
             return res.AccessToken;
         }
         catch
@@ -1617,7 +1624,16 @@ internal sealed partial class MainWindow : Window
                 }
             }
 
-            _currentUser = await RunGatedAsync(() => _api.GetCurrentUserAsync());
+            var identityToken = _config.GetJwt();
+            var identityBackend = _config.BackendBaseUrl;
+            var identityEmail = _config.UserEmail;
+            var identity = await RunGatedAsync(() => _api.GetCurrentUserAsync());
+            if (identityToken != _config.GetJwt() || identityBackend != _config.BackendBaseUrl || identityEmail != _config.UserEmail ||
+                !_authSession.Verify(identityToken, identityBackend, identityEmail, identity.Id, identity.Email, identity.Workspace?.Id ?? ""))
+                throw new InvalidOperationException("Không thể xác minh đúng người dùng và workspace của phiên hiện tại.");
+            if (_currentUser != null && (_currentUser.Id != identity.Id || _currentUser.Workspace?.Id != identity.Workspace?.Id))
+                ClearCloudIdentityDisplay();
+            _currentUser = identity;
             var accountsTask = RunGatedAsync(() => _api.ListPersonalAccountsAsync());
             var bmsTask = RunGatedAsync(() => _api.ListBusinessManagersAsync());
             var adAccsTask = RunGatedAsync(() => _api.ListAdAccountsAsync());
@@ -1656,6 +1672,8 @@ internal sealed partial class MainWindow : Window
                 pixelsTask, domainSeoTask, retainersTask, teamSumTask, teamMemTask, teamInvTask, quotaTask,
                 playbooksTask, launchAuditTask);
 
+            if (identityToken != _config.GetJwt() || identityBackend != _config.BackendBaseUrl || identityEmail != _config.UserEmail)
+                throw new InvalidOperationException("Phiên đã thay đổi trong khi đồng bộ; không áp dụng dữ liệu cũ.");
             _bms = bmsTask.Result.Items ?? new();
             _adAccounts = adAccsTask.Result.Items ?? new();
             _pagesSummary = pagesTask.Result;
@@ -1726,9 +1744,11 @@ internal sealed partial class MainWindow : Window
                     AppendLog($"⚡ Cloud đang bảo trì/chậm ({ex.Message}) -> Đã kích hoạt Bản lưu Offline DPAPI ({_vias.Count} Via, lúc {_offlineSnapshotAt}).");
                 }
             }
-            bool is401 = ex.Message.Contains("API 401", StringComparison.OrdinalIgnoreCase)
+            bool is401 = CurrentAuthStatus == "expired" || ex.Message.Contains("API 401", StringComparison.OrdinalIgnoreCase)
                       || ex.Message.Contains("expired", StringComparison.OrdinalIgnoreCase)
                       || ex.Message.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase);
+            if (is401) _authSession.Fail("expired");
+            else if (CurrentAuthStatus != "expired") _authSession.Fail("offline");
             if (!is401 && silent && _hasLoadedOnce && _vias.Count > 0)
             {
                 AppendLog($"ℹ️ Đồng bộ ngầm tạm hoãn ({ex.Message}) — Đang giữ nguyên dữ liệu phiên hiện tại.");
@@ -5620,7 +5640,7 @@ internal sealed partial class MainWindow : Window
         if (_autoPipelineRunning) return;
         if (_queue.Current.Phase != QueuePhase.Idle && _queue.Current.Phase != QueuePhase.Completed) return;
 
-        bool hasLiveCloud = !string.IsNullOrWhiteSpace(_config.GetJwt()) && !_isOfflineSnapshotMode && !_isAuthExpired;
+        bool hasLiveCloud = CurrentAuthStatus == "verified" && !_isOfflineSnapshotMode && !_isAuthExpired;
 
         // #6 Multi-Time Specific Schedule (e.g. "08:30, 20:00") — requires active Cloud link
         if (hasLiveCloud && _config.AutoDailyFullPipeline)
@@ -5869,7 +5889,7 @@ internal sealed partial class MainWindow : Window
 
     private void RefreshHeaderAndSidebar()
     {
-        var isLoggedIn = !string.IsNullOrWhiteSpace(_config.GetJwt());
+        var isLoggedIn = CurrentAuthStatus == "verified";
         if (_currentUser != null)
         {
             _sidebarCloudUser.Text = string.IsNullOrWhiteSpace(_currentUser.FullName) ? _currentUser.Email : _currentUser.FullName;

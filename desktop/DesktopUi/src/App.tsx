@@ -18,6 +18,8 @@ import { SettingsTab } from '@/views/SettingsTab'
 import { ViasTab } from '@/views/ViasTab'
 import { WorkspaceOpsTab } from '@/views/WorkspaceOpsTab'
 
+import { GroupsTab } from '@/views/GroupsTab'
+
 const CTRL_HOTKEYS = new Set(['K', 'P', 'B', 'N', '1', '2', '3', '4', '5', '6', '7', '8'])
 
 export default function App() {
@@ -78,6 +80,8 @@ export default function App() {
         return <HealthTokensTab state={state} />
       case 'workspace_ops':
         return <WorkspaceOpsTab state={state} />
+      case 'groups':
+        return <GroupsTab key={[state.authStatus, state.isAuthExpired, state.isOfflineSnapshot, state.userEmail, state.userRole, state.workspaceDisplay, state.settings.backendBaseUrl, state.lastVerifiedAt].join('|')} state={state} />
       case 'settings':
         return <SettingsTab state={state} />
       default:

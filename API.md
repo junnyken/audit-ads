@@ -1423,3 +1423,5 @@ No contract/route/schema changes. Existing `/api/v1/facebook-pages/summary` retu
 may be inferred (see source audit), not Meta trust, measured post history or advertising
 eligibility evidence. UI preserves returned values and shows missing values as —.
 No Group management/join endpoint found in the targeted router audit; none added.
+
+2026-12-02 — Desktop bridge adds authStatus and lastVerifiedAt; legacy isLoggedIn means verified, not token presence. Backend endpoints and request payloads are unchanged. See [P0 report](docs/DESKTOP_P0_AUTH_REPAIR.md).

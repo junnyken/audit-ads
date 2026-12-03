@@ -23,6 +23,7 @@ internal sealed partial class MainWindow
         AppView.AdAccounts => "ad_accounts",
         AppView.HealthTokens => "health_tokens",
         AppView.WorkspaceOps => "workspace_ops",
+        AppView.Groups => "groups",
         AppView.Settings => "settings",
         _ => "overview",
     };
@@ -35,6 +36,7 @@ internal sealed partial class MainWindow
         "ad_accounts" => AppView.AdAccounts,
         "health_tokens" => AppView.HealthTokens,
         "workspace_ops" => AppView.WorkspaceOps,
+        "groups" => AppView.Groups,
         "settings" => AppView.Settings,
         _ => AppView.Overview,
     };
@@ -730,7 +732,9 @@ internal sealed partial class MainWindow
             ExtVersion = DesktopAppInfo.ExtVersion,
             ActiveView = ViewToKey(_activeView),
             Palette = ThemeTokens.CurrentPalette,
-            IsLoggedIn = !string.IsNullOrWhiteSpace(_config.GetJwt()),
+            IsLoggedIn = CurrentAuthStatus == "verified",
+            AuthStatus = CurrentAuthStatus,
+            LastVerifiedAt = CurrentAuthStatus == "stored_unverified" ? "" : _authSession.LastVerifiedAt,
             HasLoadedOnce = _hasLoadedOnce,
             IsBusy = _isBusy,
             IsAuthExpired = _isAuthExpired,
@@ -1111,6 +1115,42 @@ internal sealed partial class MainWindow
         }
     }
 
+    private void ClearCloudIdentityDisplay()
+    {
+        _currentUser = null;
+        _vias.Clear();
+        _bms.Clear();
+        _adAccounts.Clear();
+        _pagesSummary = null;
+        _alerts.Clear();
+        _telegramConfig = null;
+        _spendSummary = null;
+        _deviceSessions.Clear();
+        _alertSummary = null;
+        _cronStatus = null;
+        _metaConnections.Clear();
+        _healthSummary = null;
+        _accountHealthRows.Clear();
+        _campaignDrafts.Clear();
+        _playbooks.Clear();
+        _launchAudits.Clear();
+        _lastSyncedAtLocal = null;
+        _offlineSnapshotAt = "";
+        _proxyHealthMap.Clear();
+        _readinessSummary = null;
+        _readinessBoard = null;
+        _auditLogs.Clear();
+        _pixels.Clear();
+        _domainSeoConfig = null;
+        _retainersOverview = null;
+        _teamSummary = null;
+        _teamMembers.Clear();
+        _teamInvitations.Clear();
+        _communityQuota = null;
+        _isOfflineSnapshotMode = false;
+        _hasLoadedOnce = false;
+    }
+
     private void ExecuteExportFullVaultBackup()
     {
         var path = SystemTrayService.ShowSaveVaultDialog($"adsops-workstation-{DateTime.Now:yyyyMMdd-HHmm}.adsopsvault");
@@ -1244,6 +1284,68 @@ internal sealed partial class MainWindow
         return fallback;
     }
 
+    private async Task HandleGroupsRequest(JsonElement root)
+    {
+        var requestId = GetStr(root, "requestId");
+        if (!Guid.TryParseExact(requestId, "D", out _) || root.GetRawText().Length > 125000) return;
+        var operationName = GetStr(root, "operation");
+        var allowedFields = operationName switch
+        {
+            "list" => new[] { "action", "requestId", "operation", "page" },
+            "detail" or "rules" => new[] { "action", "requestId", "operation", "groupId" },
+            "check" => new[] { "action", "requestId", "operation", "groupId", "text" },
+            "web" => new[] { "action", "requestId", "operation" },
+            _ => Array.Empty<string>(),
+        };
+        if (allowedFields.Length == 0 || root.EnumerateObject().Any(p => !allowedFields.Contains(p.Name))) return;
+        object? data = null;
+        string? error = null;
+        var token = _config.GetJwt(); var backend = _config.BackendBaseUrl;
+        var user = _currentUser?.Id; var workspace = _currentUser?.Workspace?.Id;
+        bool SameContext() => CurrentAuthStatus == "verified" && token == _config.GetJwt() &&
+            backend == _config.BackendBaseUrl && user == _currentUser?.Id && workspace == _currentUser?.Workspace?.Id;
+        try
+        {
+            if (!SameContext() || string.IsNullOrWhiteSpace(user) || string.IsNullOrWhiteSpace(workspace))
+                throw new InvalidOperationException();
+            var identity = await _api.GetCurrentUserAsync();
+            if (!SameContext() || identity.Id != user || identity.Workspace?.Id != workspace ||
+                !string.Equals(identity.Email, _config.UserEmail, StringComparison.OrdinalIgnoreCase) ||
+                identity.Role is not ("owner" or "admin")) throw new InvalidOperationException();
+            var operation = GetStr(root, "operation");
+            var id = GetStr(root, "groupId");
+            var page = root.TryGetProperty("page", out var pageValue) && pageValue.TryGetInt32(out var parsedPage) ? parsedPage : 1;
+            var text = GetStr(root, "text");
+            if (operation == "web")
+            {
+                Process.Start(new ProcessStartInfo("https://adsops-app.vibe.tinhgon.xyz/groups") { UseShellExecute = true });
+            }
+            else
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
+                var groups = new GroupsCloud(http);
+                data = operation switch
+                {
+                    "list" => await groups.Send<CloudGroupPage>(backend, token, operation, id, page, text),
+                    "detail" => await groups.Send<CloudGroup>(backend, token, operation, id, page, text),
+                    "rules" => await groups.Send<List<CloudGroupRevision>>(backend, token, operation, id, page, text),
+                    "check" => await groups.Send<CloudGroupCheck>(backend, token, operation, id, page, text),
+                    _ => throw new InvalidOperationException(),
+                };
+            }
+            if (!SameContext()) throw new InvalidOperationException();
+        }
+        catch
+        {
+            data = null;
+            error = "Không thể xác minh quyền hoặc đọc Groups Cloud. Vui lòng xác minh phiên và tải lại.";
+            if (SameContext()) _authSession.Fail("offline");
+            PushOverviewStateToWebView();
+        }
+        _overviewWebView?.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        { type = "groups_reply", requestId, data, error }));
+    }
+
     private void OnOverviewWebMessageReceived(string rawJson)
     {
         Dispatcher.BeginInvoke(async () =>
@@ -1253,6 +1355,7 @@ internal sealed partial class MainWindow
                 using var doc = JsonDocument.Parse(rawJson);
                 var root = doc.RootElement;
                 var action = GetStr(root, "action").Trim();
+                if (action == "groups_request") { await HandleGroupsRequest(root); return; }
                 if (string.IsNullOrEmpty(action)) return;
 
                 switch (action)
@@ -2946,18 +3049,19 @@ internal sealed partial class MainWindow
                                 break;
                             }
                             SetBusy(true);
+                            _authSession.Authenticating = true;
                             _authErrorMessage = "";
                             _authSuccessMessage = "";
                             PushOverviewStateToWebView();
                             try
                             {
-                                _config.BackendBaseUrl = string.IsNullOrWhiteSpace(url) ? DesktopConfig.DefaultBackendUrl : url;
-                                _config.UserEmail = email;
-                                _api.Configure(_config.BackendBaseUrl, "", installationId: _config.GetOrCreateInstallationId());
+                                using var candidate = new AdsOpsApiClient();
+                                var backend = string.IsNullOrWhiteSpace(url) ? DesktopConfig.DefaultBackendUrl : url;
+                                candidate.Configure(backend, "", installationId: _config.GetOrCreateInstallationId());
                                 LoginResponseDto loginRes;
                                 try
                                 {
-                                    loginRes = await _api.LoginAsync(_config.UserEmail, pass, replaceOldestDevice: replaceOldest);
+                                    loginRes = await candidate.LoginAsync(email, pass, replaceOldestDevice: replaceOldest);
                                 }
                                 catch (DeviceLimitReachedException dlEx) when (!replaceOldest)
                                 {
@@ -2974,24 +3078,36 @@ internal sealed partial class MainWindow
                                         PushOverviewStateToWebView();
                                         break;
                                     }
-                                    loginRes = await _api.LoginAsync(_config.UserEmail, pass, replaceOldestDevice: true);
+                                    loginRes = await candidate.LoginAsync(email, pass, replaceOldestDevice: true);
                                 }
+                                var loginIdentity = await candidate.GetCurrentUserAsync();
+                                var verified = new AuthSessionState();
+                                if (!verified.Verify(loginRes.AccessToken, backend, email, loginIdentity.Id, loginIdentity.Email, loginIdentity.Workspace?.Id ?? ""))
+                                    throw new InvalidOperationException("Không thể xác minh danh tính đăng nhập.");
+                                if (_currentUser?.Id != loginIdentity.Id || _currentUser?.Workspace?.Id != loginIdentity.Workspace?.Id || _config.BackendBaseUrl != backend)
+                                    ClearCloudIdentityDisplay();
+                                _authSession.Reset();
+                                _authSession.Verify(loginRes.AccessToken, backend, email, loginIdentity.Id, loginIdentity.Email, loginIdentity.Workspace?.Id ?? "");
+                                _config.BackendBaseUrl = backend;
+                                _config.UserEmail = email;
+                                _currentUser = loginIdentity;
                                 _config.SetJwt(loginRes.AccessToken);
                                 _config.SetSavedPassword(pass);
                                 _config.Save();
                                 ConfigureApiClient();
                                 _isAuthExpired = false;
                                 _webUiConfigRev++;
-                                _authSuccessMessage = $"Đăng nhập Cloud thành công với '{_config.UserEmail}' (DPAPI 24/7).";
-                                AppendLog($"Đăng nhập Cloud thành công với '{_config.UserEmail}' (JWT & Tự gia hạn phiên được mã hóa Windows DPAPI).");
+                                _authSuccessMessage = "Đã xác minh phiên đăng nhập Cloud.";
+                                AppendLog("Đã xác minh phiên đăng nhập Cloud.");
                                 await SyncCloudAsync(silent: false);
                             }
                             catch (Exception ex)
                             {
-                                _authErrorMessage = $"Đăng nhập thất bại: {ex.Message}";
+                                _authErrorMessage = ex is System.Net.Http.HttpRequestException ? "Không thể kết nối Cloud để đăng nhập."
+                                    : ex is SafeAuthApiException or DeviceLimitReachedException ? $"Đăng nhập thất bại: {ex.Message}" : "Không thể đăng nhập. Vui lòng thử lại.";
                                 PushOverviewStateToWebView();
                             }
-                            finally { SetBusy(false); }
+                            finally { _authSession.Authenticating = false; SetBusy(false); PushOverviewStateToWebView(); }
                             break;
                         }
 
@@ -3014,28 +3130,8 @@ internal sealed partial class MainWindow
                             _config.Save();
                             ConfigureApiClient();
                             _isAuthExpired = false;
-                            _currentUser = null;
-                            _vias.Clear();
-                            _bms.Clear();
-                            _adAccounts.Clear();
-                            _pagesSummary = null;
-                            _alerts.Clear();
-                            _telegramConfig = null;
-                            _spendSummary = null;
-                            _deviceSessions.Clear();
-                            _proxyHealthMap.Clear();
-                            _readinessSummary = null;
-                            _readinessBoard = null;
-                            _auditLogs.Clear();
-                            _pixels.Clear();
-                            _domainSeoConfig = null;
-                            _retainersOverview = null;
-                            _teamSummary = null;
-                            _teamMembers.Clear();
-                            _teamInvitations.Clear();
-                            _communityQuota = null;
-                            _isOfflineSnapshotMode = false;
-                            _hasLoadedOnce = false;
+                            ClearCloudIdentityDisplay();
+                            _authSession.Reset();
                             _authErrorMessage = "";
                             _authSuccessMessage = "";
                             _webUiConfigRev++;
@@ -3413,6 +3509,7 @@ internal sealed partial class MainWindow
 
                     case "revoke_device_session":
                         {
+                            if (CurrentAuthStatus != "verified") break;
                             var sid = GetStr(root, "sessionId");
                             if (string.IsNullOrWhiteSpace(sid)) break;
                             try
@@ -3427,6 +3524,7 @@ internal sealed partial class MainWindow
 
                     case "logout_other_devices":
                         {
+                            if (CurrentAuthStatus != "verified") break;
                             var ok = UiComponents.ShowConfirmActionDialog(
                                 this, "Thu hồi toàn bộ thiết bị khác",
                                 "Đăng xuất tất cả phiên Cloud trên các trình duyệt / máy tính khác?",

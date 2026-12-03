@@ -101,3 +101,13 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npm run build
+
+      - name: Install Desktop UI dependencies
+        working-directory: desktop/DesktopUi
+        run: npm ci
+
+      - name: Desktop UI typecheck and tests
+        working-directory: desktop/DesktopUi
+        run: |
+          npm run typecheck
+          npm test

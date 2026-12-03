@@ -113,6 +113,8 @@ public sealed class OverviewWebStateDto
     public string ExtVersion { get; set; } = DesktopAppInfo.ExtVersion;
     public string Palette { get; set; } = "obsidian";
     public bool IsLoggedIn { get; set; }
+    public string AuthStatus { get; set; } = "stored_unverified";
+    public string LastVerifiedAt { get; set; } = "";
     public bool IsBusy { get; set; }
     public bool IsOfflineSnapshot { get; set; }
     public string OfflineSnapshotAt { get; set; } = "";
@@ -717,6 +719,8 @@ public sealed class AppShellWebStateDto
     public string ActiveView { get; set; } = "overview";
     public string Palette { get; set; } = "obsidian";
     public bool IsLoggedIn { get; set; }
+    public string AuthStatus { get; set; } = "stored_unverified";
+    public string LastVerifiedAt { get; set; } = "";
     public bool HasLoadedOnce { get; set; }
     public bool IsBusy { get; set; }
     public bool IsAuthExpired { get; set; }

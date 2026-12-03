@@ -1269,3 +1269,5 @@ wiring; desktop browse_groups maps to /groups/feed/ (source remnants, not a capa
 Release stamp handling was inspected only: SystemStatus renders release_version from
 backend configuration (default unknown). No SHA override. Runtime spend, backup/revision
 and retired browser execution issues remain open; see the narrow audit document.
+
+2026-12-02 — Desktop P0 adds process-local identity evidence bound to token/backend/email, verified through auth/me; failed candidate login preserves the current session. See [P0 report](docs/DESKTOP_P0_AUTH_REPAIR.md).
