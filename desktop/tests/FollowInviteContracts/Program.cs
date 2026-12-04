@@ -7,6 +7,24 @@ Check(initial.Stage == "opening" && !initial.Terminal);
 Check(initial.Observe("waiting_ui").Stage == "waiting_ui");
 Check(initial.Observe("modal_visible").Stage == "modal_visible");
 Check(initial.Observe("sent").Stage == "opening");
+foreach (var (stage, code) in new[] {
+    ("waiting_ui", "FOLLOW_INVITE_WAITING_UI"),
+    ("waiting_window", "FOLLOW_INVITE_WAITING_WINDOW"),
+    ("ui_unavailable", "FOLLOW_INVITE_UI_UNAVAILABLE"),
+    ("invite_section_not_observed", "FOLLOW_INVITE_SECTION_NOT_OBSERVED"),
+    ("modal_visible", "FOLLOW_INVITE_MODAL_VISIBLE") })
+{
+    var observed = initial.Observe(stage);
+    Check(observed.Stage == stage && observed.Code == code && observed.LastObservationCode == code);
+    Check(observed.Observe(stage) == observed && observed.Observe("untrusted-stage") == observed);
+    var cancelled = observed.End(FollowInviteEnd.Cancelled);
+    Check(cancelled.Code == "FOLLOW_INVITE_CANCELLED" && cancelled.LastObservationCode == code);
+    Check(cancelled.Stage == "cancelled" && cancelled.AttemptedSendActions == 0);
+    Check(cancelled.VerifiedSent is null && cancelled.PendingCount is null && cancelled.LegacyUnverifiedTotal == 73);
+    Check(cancelled.Observe("modal_visible") == cancelled);
+}
+Check(initial.Observe("waiting_window").Observe("ui_unavailable")
+    .End(FollowInviteEnd.Cancelled).LastObservationCode == "FOLLOW_INVITE_UI_UNAVAILABLE");
 var attempt = initial.AttemptSend().AttemptSend();
 Check(attempt.Stage == "attempted_send" && attempt.AttemptedSendActions == 2);
 foreach (var end in Enum.GetValues<FollowInviteEnd>())

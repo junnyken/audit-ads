@@ -5092,7 +5092,7 @@ internal sealed partial class MainWindow : Window
         if (evidence.Terminal && _queue.Current.CurrentTaskTitle.StartsWith("Auto-Invite Follow:", StringComparison.Ordinal))
             _queue.Pause();
         _ = Dispatcher.BeginInvoke(() => AppendLog(
-            $"⚠ [FollowInvite] stage={evidence.Stage} code={evidence.Code} attempted_send_actions={evidence.AttemptedSendActions} verified_sent=unknown pending=unknown legacy_unverified={evidence.LegacyUnverifiedTotal}"));
+            $"⚠ [FollowInvite] stage={evidence.Stage} code={evidence.Code} last_observation={evidence.LastObservationCode} attempted_send_actions={evidence.AttemptedSendActions} verified_sent=unknown pending=unknown legacy_unverified={evidence.LegacyUnverifiedTotal}"));
     }
 
     private async Task RunNativeUiAutoInviteForPageAsync(FanpageItemDto page, int maxInvites)
@@ -5108,13 +5108,27 @@ internal sealed partial class MainWindow : Window
 
         var ct = cts.Token;
         var evidence = FollowInviteEvidence.Start(_config.TotalPageFollowerInvitesSent);
-        ReportFollowInviteEvidence(evidence);
+        FollowInviteEvidence? lastReported = null;
+        int observationLogs = 0;
+        void ReportEvidence(FollowInviteEvidence value)
+        {
+            if (value == lastReported || (!value.Terminal && observationLogs >= 24)) return;
+            lastReported = value;
+            if (!value.Terminal) observationLogs++;
+            ReportFollowInviteEvidence(value);
+        }
+        void Observe(string stage)
+        {
+            evidence = evidence.Observe(stage);
+            ReportEvidence(evidence);
+        }
+        ReportEvidence(evidence);
         bool sawUiError = false;
         try
         {
             await Task.Delay(3800, ct).ConfigureAwait(false);
             evidence = evidence.Observe("waiting_ui");
-            ReportFollowInviteEvidence(evidence);
+            ReportEvidence(evidence);
             int detectedCount = -1;
             bool modalOpened = false;
             int invitedClicks = 0;
@@ -5127,13 +5141,13 @@ internal sealed partial class MainWindow : Window
                     {
                         if (ct.IsCancellationRequested) return false;
                         var hwnd = FindActiveMetaBusinessSuiteChromeWindow();
-                        if (hwnd == IntPtr.Zero) return false;
+                        if (hwnd == IntPtr.Zero) { Observe("waiting_window"); return false; }
 
                         var root = AutomationElement.FromHandle(hwnd);
-                        if (root == null) return false;
+                        if (root == null) { Observe("ui_unavailable"); return false; }
 
                         var all = root.FindAll(TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition);
-                        if (all == null || all.Count == 0) return false;
+                        if (all == null || all.Count == 0) { Observe("ui_unavailable"); return false; }
 
                         var elements = new List<(AutomationElement El, string Name, ControlType Type, Rect Bounds)>(all.Count);
                         foreach (AutomationElement el in all)
@@ -5162,6 +5176,7 @@ internal sealed partial class MainWindow : Window
                             if (hasModalHeader)
                             {
                                 modalOpened = true;
+                                Observe("modal_visible");
                             }
                         }
 
@@ -5186,14 +5201,14 @@ internal sealed partial class MainWindow : Window
                                  x.Name.StartsWith("Send invite", StringComparison.OrdinalIgnoreCase)));
                             int preSendCount = TryExtractParenthesizedCount(preSendBtn.Name);
                             if (preSendBtn.El != null || reactTabEl.El != null || commentTabEl.El != null)
-                                evidence = evidence.Observe("modal_visible");
+                                Observe("modal_visible");
 
                             int modalTotalPending = Math.Max(reactTabCount + commentTabCount, preSendCount);
                             if (modalTotalPending > 0 && modalTotalPending != detectedCount)
                             {
                                 detectedCount = modalTotalPending;
                                 SetPagePendingInviteCount(page, modalTotalPending, renderNow: true);
-                                ReportFollowInviteEvidence(evidence);
+                                ReportEvidence(evidence);
                             }
 
                             var checkBoxes = elements
@@ -5205,7 +5220,7 @@ internal sealed partial class MainWindow : Window
                             {
                                 if (TryInvokeElementNonIntrusive(commentTabEl.El))
                                 {
-                                    ReportFollowInviteEvidence(evidence);
+                                    ReportEvidence(evidence);
                                     System.Threading.Thread.Sleep(550);
                                     return false;
                                 }
@@ -5308,7 +5323,7 @@ internal sealed partial class MainWindow : Window
                                 evidence = evidence.AttemptSend();
                                 if (TryInvokeElementNonIntrusive(finalBtn.El))
                                 {
-                                    ReportFollowInviteEvidence(evidence);
+                                    ReportEvidence(evidence);
                                     return true;
                                 }
                             }
@@ -5359,6 +5374,7 @@ internal sealed partial class MainWindow : Window
 
                         if (anchor.El == null)
                         {
+                            Observe("invite_section_not_observed");
                             if (attempt >= 2)
                             {
                                 // Scroll down non-intrusively via ScrollPattern if available
@@ -5391,7 +5407,7 @@ internal sealed partial class MainWindow : Window
                             {
                                 detectedCount = parsedNum;
                                 SetPagePendingInviteCount(page, parsedNum, renderNow: true);
-                                ReportFollowInviteEvidence(evidence);
+                                ReportEvidence(evidence);
                             }
                             if (parsedNum == 0)
                             {
@@ -5415,7 +5431,7 @@ internal sealed partial class MainWindow : Window
                             if (sendBtn.El != null && TryInvokeElementNonIntrusive(sendBtn.El))
                             {
                                 modalOpened = true;
-                                ReportFollowInviteEvidence(evidence);
+                                ReportEvidence(evidence);
                             }
                         }
 
@@ -5425,7 +5441,7 @@ internal sealed partial class MainWindow : Window
                     if (completed)
                     {
                         evidence = evidence.End(FollowInviteEnd.Completed);
-                        ReportFollowInviteEvidence(evidence);
+                        ReportEvidence(evidence);
                         _ = Dispatcher.BeginInvoke(RenderCurrentView);
                         return;
                     }
@@ -5438,7 +5454,7 @@ internal sealed partial class MainWindow : Window
                 catch
                 {
                     sawUiError = true;
-                    ReportFollowInviteEvidence(evidence.End(FollowInviteEnd.Exception));
+                    ReportEvidence(evidence.End(FollowInviteEnd.Exception));
                 }
 
                 await Task.Delay(2500, ct).ConfigureAwait(false);
@@ -5450,7 +5466,7 @@ internal sealed partial class MainWindow : Window
         {
             if (!evidence.Terminal) evidence = evidence.End(ct.IsCancellationRequested
                 ? FollowInviteEnd.Cancelled : sawUiError ? FollowInviteEnd.Exception : FollowInviteEnd.Timeout);
-            ReportFollowInviteEvidence(evidence);
+            ReportEvidence(evidence);
             if (ReferenceEquals(_autoInviteCts, cts))
             {
                 _autoInviteCts = null;
@@ -5472,8 +5488,7 @@ internal sealed partial class MainWindow : Window
             return;
         }
         var targetUrl = BuildPageAutoInviteUrl(page, _config.MaxPageFollowerInvitesPerRun, autoClose, _config.AutoLikeCommentsOnPageInvite);
-        var likeHint = _config.AutoLikeCommentsOnPageInvite ? " + Tự thả Like bình luận khách" : "";
-        AppendLog($"🤝 Khởi chạy Auto-Invite Followers{likeHint} cho Page '{page.Name}' qua '{via.Label}' (Chrome: {via.ProfileDir}) — Tự động chọn tất cả & gửi lời mời (0% chiếm chuột)...");
+        AppendLog("[FollowInvite] code=FOLLOW_INVITE_ATTEMPT_START — Bắt đầu lượt Follow; chưa xác minh kết quả.");
         LaunchViaChromeSafe(via, targetUrl);
         _ = RunNativeUiAutoInviteForPageAsync(page, _config.MaxPageFollowerInvitesPerRun);
     }

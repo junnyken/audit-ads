@@ -7,17 +7,27 @@ public sealed record FollowInviteEvidence
 {
     public string Stage { get; private init; } = "opening";
     public string Code { get; private init; } = "FOLLOW_INVITE_OBSERVING";
+    public string LastObservationCode { get; private init; } = "FOLLOW_INVITE_OBSERVING";
     public int AttemptedSendActions { get; private init; }
     public int LegacyUnverifiedTotal { get; private init; }
     public int? VerifiedSent => null;
     public int? PendingCount => null;
     public bool Terminal { get; private init; }
     public static FollowInviteEvidence Start(int legacyTotal) => new() { LegacyUnverifiedTotal = legacyTotal };
-    public FollowInviteEvidence Observe(string stage) => Terminal ? this : stage switch
+    public FollowInviteEvidence Observe(string stage)
     {
-        "waiting_ui" or "modal_visible" => this with { Stage = stage },
-        _ => this
-    };
+        if (Terminal) return this;
+        var code = stage switch
+        {
+            "waiting_ui" => "FOLLOW_INVITE_WAITING_UI",
+            "waiting_window" => "FOLLOW_INVITE_WAITING_WINDOW",
+            "ui_unavailable" => "FOLLOW_INVITE_UI_UNAVAILABLE",
+            "invite_section_not_observed" => "FOLLOW_INVITE_SECTION_NOT_OBSERVED",
+            "modal_visible" => "FOLLOW_INVITE_MODAL_VISIBLE",
+            _ => null
+        };
+        return code is null ? this : this with { Stage = stage, Code = code, LastObservationCode = code };
+    }
     public FollowInviteEvidence AttemptSend() => Terminal ? this : this with
     {
         Stage = "attempted_send",
