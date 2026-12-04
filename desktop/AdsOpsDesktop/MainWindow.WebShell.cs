@@ -1295,6 +1295,8 @@ internal sealed partial class MainWindow
             "detail" or "rules" => new[] { "action", "requestId", "operation", "groupId" },
             "check" => new[] { "action", "requestId", "operation", "groupId", "text" },
             "web" => new[] { "action", "requestId", "operation" },
+            "create" => new[] { "action", "requestId", "operation", "payload" },
+            "edit" or "saveRules" or "approve" or "archive" => new[] { "action", "requestId", "operation", "groupId", "version", "revisionId", "payload" },
             _ => Array.Empty<string>(),
         };
         if (allowedFields.Length == 0 || root.EnumerateObject().Any(p => !allowedFields.Contains(p.Name))) return;
@@ -1304,6 +1306,7 @@ internal sealed partial class MainWindow
         var user = _currentUser?.Id; var workspace = _currentUser?.Workspace?.Id;
         bool SameContext() => CurrentAuthStatus == "verified" && token == _config.GetJwt() &&
             backend == _config.BackendBaseUrl && user == _currentUser?.Id && workspace == _currentUser?.Workspace?.Id;
+        var authorized = false;
         try
         {
             if (!SameContext() || string.IsNullOrWhiteSpace(user) || string.IsNullOrWhiteSpace(workspace))
@@ -1312,6 +1315,7 @@ internal sealed partial class MainWindow
             if (!SameContext() || identity.Id != user || identity.Workspace?.Id != workspace ||
                 !string.Equals(identity.Email, _config.UserEmail, StringComparison.OrdinalIgnoreCase) ||
                 identity.Role is not ("owner" or "admin")) throw new InvalidOperationException();
+            authorized = true;
             var operation = GetStr(root, "operation");
             var id = GetStr(root, "groupId");
             var page = root.TryGetProperty("page", out var pageValue) && pageValue.TryGetInt32(out var parsedPage) ? parsedPage : 1;
@@ -1330,16 +1334,25 @@ internal sealed partial class MainWindow
                     "detail" => await groups.Send<CloudGroup>(backend, token, operation, id, page, text),
                     "rules" => await groups.Send<List<CloudGroupRevision>>(backend, token, operation, id, page, text),
                     "check" => await groups.Send<CloudGroupCheck>(backend, token, operation, id, page, text),
+                    "create" or "edit" or "saveRules" or "approve" or "archive" => await groups.Mutate(backend, token, operation, id,
+                        GetInt(root, "version"), GetStr(root, "revisionId"), root.GetProperty("payload")),
                     _ => throw new InvalidOperationException(),
                 };
             }
-            if (!SameContext()) throw new InvalidOperationException();
+            var after = await _api.GetCurrentUserAsync();
+            if (!SameContext() || after.Id != user || after.Workspace?.Id != workspace ||
+                after.Role is not ("owner" or "admin")) throw new InvalidOperationException();
+        }
+        catch (InvalidOperationException ex) when (ex.Message.StartsWith("Groups Cloud HTTP "))
+        {
+            data = null;
+            error = ex.Message == "Groups Cloud HTTP 409" ? "conflict" : "request_failed";
         }
         catch
         {
             data = null;
             error = "Không thể xác minh quyền hoặc đọc Groups Cloud. Vui lòng xác minh phiên và tải lại.";
-            if (SameContext()) _authSession.Fail("offline");
+            if (!authorized && SameContext()) _authSession.Fail("offline");
             PushOverviewStateToWebView();
         }
         _overviewWebView?.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
