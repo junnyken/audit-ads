@@ -80,7 +80,6 @@ export function AutomationTab({ state }: { state: AppShellWebStateDto }) {
   const [autoKa, setAutoKa] = useState(cfg.autoKeepAliveScheduler)
   const [autoPipe, setAutoPipe] = useState(cfg.autoDailyFullPipeline)
   const [autoInvite, setAutoInvite] = useState(cfg.autoInvitePageFollowersOnWarmup)
-  const [autoVaultBak, setAutoVaultBak] = useState(cfg.autoDailyVaultBackup)
   const [preProxy, setPreProxy] = useState(cfg.preCheckProxyBeforeLaunch)
   const [autoCloseTab, setAutoCloseTab] = useState(cfg.autoCloseKeepAliveTab)
   const [autoCloseWin, setAutoCloseWin] = useState(cfg.autoCloseKeepAliveWindow)
@@ -144,7 +143,6 @@ export function AutomationTab({ state }: { state: AppShellWebStateDto }) {
     setAutoKa(cfg.autoKeepAliveScheduler)
     setAutoPipe(cfg.autoDailyFullPipeline)
     setAutoInvite(cfg.autoInvitePageFollowersOnWarmup)
-    setAutoVaultBak(cfg.autoDailyVaultBackup)
     setPreProxy(cfg.preCheckProxyBeforeLaunch)
     setAutoCloseTab(cfg.autoCloseKeepAliveTab)
     setAutoCloseWin(cfg.autoCloseKeepAliveWindow)
@@ -1145,12 +1143,6 @@ export function AutomationTab({ state }: { state: AppShellWebStateDto }) {
                     label: `Tự động mời cảm xúc Follow Fanpage (Max ${cfg.maxPageFollowerInvitesPerRun}/phiên · Đã gửi ${cfg.totalPageFollowerInvitesSent})`,
                   },
                   {
-                    id: 'lg-vaultbak',
-                    checked: autoVaultBak,
-                    onChange: setAutoVaultBak,
-                    label: 'Tự động sao lưu Két DPAPI mỗi ngày (.adsopsvault · giữ 14 bản)',
-                  },
-                  {
                     id: 'lg-prepx',
                     checked: preProxy,
                     onChange: setPreProxy,
@@ -1207,6 +1199,8 @@ export function AutomationTab({ state }: { state: AppShellWebStateDto }) {
                 </div>
               </div>
 
+              <p className="text-xs text-muted-foreground">Sao lưu tự động được quản lý riêng trong Cài đặt → Két khóa &amp; Sao lưu.</p>
+
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
@@ -1215,7 +1209,6 @@ export function AutomationTab({ state }: { state: AppShellWebStateDto }) {
                       autoKeepAliveScheduler: autoKa,
                       autoDailyFullPipeline: autoPipe,
                       autoInvitePageFollowersOnWarmup: autoInvite,
-                      autoDailyVaultBackup: autoVaultBak,
                       autoPilotScheduleTimesCsv: schedCsv,
                       preCheckProxyBeforeLaunch: preProxy,
                       autoCloseKeepAliveTab: autoCloseTab,

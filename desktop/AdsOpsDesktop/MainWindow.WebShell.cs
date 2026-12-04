@@ -2310,11 +2310,25 @@ internal sealed partial class MainWindow
                             break;
                         }
 
+                    case "save_backup_config":
+                        {
+                            if (!BackupConfigContract.TryCreate(root, _webUiConfigRev, out var backupChange))
+                            {
+                                AppendLog("Cấu hình sao lưu không hợp lệ. Chỉ nhận enabled và scope local.");
+                                break;
+                            }
+                            _config.AutoDailyVaultBackup = backupChange.Enabled;
+                            _config.Save();
+                            _webUiConfigRev = backupChange.Revision;
+                            PushOverviewStateToWebView();
+                            break;
+                        }
+
                     case "save_local_guard_config":
                         _config.AutoKeepAliveScheduler = GetBool(root, "autoKeepAliveScheduler", _config.AutoKeepAliveScheduler);
                         _config.AutoDailyFullPipeline = GetBool(root, "autoDailyFullPipeline", _config.AutoDailyFullPipeline);
                         _config.AutoInvitePageFollowersOnWarmup = GetBool(root, "autoInvitePageFollowersOnWarmup", _config.AutoInvitePageFollowersOnWarmup);
-                        _config.AutoDailyVaultBackup = GetBool(root, "autoDailyVaultBackup", _config.AutoDailyVaultBackup);
+                        // Legacy mixed payloads cannot change backup configuration.
                         _config.AutoPilotScheduleTimesCsv = GetStr(root, "autoPilotScheduleTimesCsv", _config.AutoPilotScheduleTimesCsv).Trim();
                         _config.PreCheckProxyBeforeLaunch = GetBool(root, "preCheckProxyBeforeLaunch", _config.PreCheckProxyBeforeLaunch);
                         _config.AutoCloseKeepAliveTab = GetBool(root, "autoCloseKeepAliveTab", _config.AutoCloseKeepAliveTab);
@@ -2331,7 +2345,6 @@ internal sealed partial class MainWindow
                         break;
 
                     case "open_auto_backup_folder":
-                        _ = RunDailyAutoVaultBackupIfNeeded(force: true);
                         {
                             var bkDir = VaultBackupService.ResolveAutoBackupsFolder(_config);
                             Directory.CreateDirectory(bkDir);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { BackupSettings } from './BackupSettings'
 import {
   Activity,
   Bell,
@@ -421,6 +422,8 @@ export function SettingsTab({ state }: { state: AppShellWebStateDto }) {
         {/* 2. VAULT & PORTABLE BACKUP */}
         {category === 'vault' && (
           <div className="studio-panel divide-y divide-border/70">
+            <BackupSettings enabled={state.automationConfig.autoDailyVaultBackup} configRev={state.configRev} busy={state.isBusy}
+              onSave={(payload) => sendDesktopCommand('save_backup_config', payload)} />
             <section className="p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
