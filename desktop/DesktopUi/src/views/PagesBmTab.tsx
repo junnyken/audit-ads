@@ -48,6 +48,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { sendDesktopCommand } from '@/lib/bridge'
 import { cn } from '@/lib/utils'
+import { PendingInviteObservation } from './PendingInviteObservation'
 import type { AppShellWebStateDto, WebFanpageDto } from '@/types'
 
 function getPageInitials(name: string): string {
@@ -788,19 +789,9 @@ function FanpageStudioRow({
           <span className="font-mono font-semibold text-foreground tabular-nums">
             {page.followersCount != null ? `${page.followersCount.toLocaleString('en-US')} theo dõi` : '—'}
           </span>
-          <span
-            className={cn(
-              'truncate font-mono text-[10.5px] tabular-nums',
-              page.pendingInviteCount != null && page.pendingInviteCount > 0
-                ? 'font-medium text-amber-600 dark:text-amber-400'
-                : 'text-muted-foreground',
-            )}
-          >
-            {page.pendingInviteCount != null && page.pendingInviteCount > 0
-              ? `${page.pendingInviteCount} cần mời`
-              : `${page.warmupPostsCount} bài`}
-          </span>
+          <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">{page.warmupPostsCount} bài</span>
         </div>
+        <PendingInviteObservation count={page.pendingInviteCount} />
         <div className="h-[2.5px] w-full overflow-hidden rounded-full bg-muted">
           <div
             className={cn('h-full rounded-full transition-all', page.adsReady ? 'bg-emerald-500' : 'bg-primary')}

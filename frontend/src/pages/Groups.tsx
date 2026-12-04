@@ -12,13 +12,21 @@ import { Button } from '../components/primitives/button'
 const initial: Metadata = { display_name: '', ownership_type: 'unknown', declared_role: 'unknown', membership: 'unknown', source: 'unknown', observed_at: null, responsible_member_id: null }
 const metadataOnly = (g: Metadata): Metadata => Object.fromEntries(Object.keys(initial).map(key => [key, g[key as keyof Metadata]])) as unknown as Metadata
 const rule = (): Rule => ({ rule_id: '', severity: 'warn', mode: 'whole_word', terms: [], exceptions: [] })
+const canonicalGroupUrl = (id: string) => `https://www.facebook.com/groups/${id}/`
 const fieldClass = 'w-full rounded border border-line bg-surface p-2 text-ink'
 export default function Groups() {
   const { user } = useAuth()
   if (!user || !['owner', 'admin'].includes(user.role)) return <Denied />
   return <Workspace key={`${user.workspace.id}:${user.id}:${user.role}`} scope={`${user.workspace.id}:${user.id}:${user.role}`} />
 }
-function Denied() { const { t } = useI18n(); return <p role="alert">{t('groups.denied')}</p> }
+// Only bounded HTTP status and an opaque request identifier may leave ApiError.
+function safeErrorContext(error: unknown) {
+  if (!(error instanceof ApiError)) return ''
+  const status = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? `HTTP ${error.status}` : ''
+  const requestId = typeof error.requestId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(error.requestId) ? `Request ID: ${error.requestId}` : ''
+  return [status, requestId].filter(Boolean).join(' · ')
+}
+function Denied({ error }: { error?: unknown }) { const { t } = useI18n(); return <p role="alert">{t('groups.denied')} {safeErrorContext(error)}</p> }
 function Workspace({ scope }: { scope: string }) {
   const { t } = useI18n()
   const label = (key: string) => t(`groups.${key}` as TranslationKey)
@@ -30,6 +38,9 @@ function Workspace({ scope }: { scope: string }) {
   const [metadata, setMetadata] = useState<Metadata>(initial)
   const [external, setExternal] = useState('')
   const [url, setUrl] = useState('')
+  const autoUrl = useRef<string | null>(null)
+  const urlInput = useRef<HTMLInputElement>(null)
+  const urlMismatch = !id && url !== '' && url !== canonicalGroupUrl(external)
   const [rules, setRules] = useState<Rule[]>([rule()])
   const [rid, setRid] = useState<string>()
   const [text, setText] = useState('')
@@ -67,7 +78,10 @@ function Workspace({ scope }: { scope: string }) {
         if (saved.state === 'approved') setRules([rule()])
       }
       setStale(false); setNotice(reportWrite ? 'readback' : ''); setConfirm(false)
-    } catch (e) { setError(errorKey(e)); setStale(true) }
+    } catch (e) {
+      const invalidCreate = creating && e instanceof ApiError && e.status === 422
+      setError(invalidCreate ? 'invalidCreate' : errorKey(e)); setStale(!invalidCreate)
+    }
     finally { busy.current = false; setPending(false) }
   }
   async function reload() {
@@ -81,7 +95,7 @@ function Workspace({ scope }: { scope: string }) {
     return <label className="block">{label(title)}<select className={fieldClass} value={String(metadata[key])} onChange={e => { setMetadata({ ...metadata, [key]: e.target.value }); resetCheck() }}>{values.map(v => <option key={v} value={v}>{label(v)}</option>)}</select></label>
   }
   const unavailable = pending || stale || !!group?.archived_at || (!!id && (!group || detail.isError || history.isError))
-  if (deniedRead) return <Denied />
+  if (deniedRead) return <Denied error={[list.error, detail.error, history.error].find(e => e instanceof ApiError && e.status === 403)} />
   return <main className="space-y-4 p-4 text-ink">
     <h1 className="flex items-center gap-2 text-xl font-semibold"><Users aria-hidden="true" />{label('title')}</h1>
     <p className="rounded border border-line p-3">{label('notice')}</p>
@@ -91,17 +105,38 @@ function Workspace({ scope }: { scope: string }) {
     <section className="space-y-3 rounded border border-line p-4">
       <label>{label('archive')}<select className={fieldClass} value={archived} disabled={pending} onChange={e => { setArchived(e.target.value); setPage(1) }}><option value="exclude">{label('active')}</option><option value="only">{label('archived')}</option><option value="all">{label('all')}</option></select></label>
       <label>{label('filter')}<select className={fieldClass} value={filter} onChange={e => setFilter(e.target.value)}>{['all', 'own_admin', 'other_joined', 'unknown'].map(v => <option key={v} value={v}>{label(v)}</option>)}</select></label>
-      {list.isFetching && <p role="status">{label('loading')}</p>}
-      {list.isError ? <p role="alert">{label(errorKey(list.error))}</p> : <ul>{list.data?.items.filter(g => filter === 'all' || filter === g.ownership_type).map(g => <li key={g.id}><Button variant="ghost" disabled={pending} onClick={() => { setId(g.id); setMetadata(metadataOnly(g)); void act(async () => undefined, g.id, false, false); setRid(undefined); setRules([rule()]); setText(''); setResult(undefined); setStale(false); setError(''); setNotice(''); setConfirm(false) }}>{g.display_name} · {label(g.ownership_type)} {g.archived_at && label('archived')}</Button></li>)}</ul>}
-      {!list.isError && !list.isFetching && !list.data?.items.filter(g => filter === 'all' || filter === g.ownership_type).length && <p>{label('empty')}</p>}
-      <div className="flex flex-wrap gap-2"><Button disabled={pending || page === 1} onClick={() => setPage(page - 1)}>{label('prev')}</Button><span>{label('page')} {page}</span><Button disabled={pending || !list.data || page * 25 >= list.data.total} onClick={() => setPage(page + 1)}>{label('next')}</Button></div>
+      {list.isFetching ? <p role="status">{label('loading')}</p> : list.isError ? <p role="alert">{label(errorKey(list.error))} {safeErrorContext(list.error)}</p> : list.isSuccess ? <ul>{list.data?.items.filter(g => filter === 'all' || filter === g.ownership_type).map(g => <li key={g.id}><Button variant="ghost" disabled={pending} onClick={() => { setId(g.id); setMetadata(metadataOnly(g)); void act(async () => undefined, g.id, false, false); setRid(undefined); setRules([rule()]); setText(''); setResult(undefined); setStale(false); setError(''); setNotice(''); setConfirm(false) }}>{g.display_name} · {label(g.ownership_type)} {g.archived_at && label('archived')}</Button></li>)}</ul> : null}
+      {list.isSuccess && !list.isFetching && !list.data.items.filter(g => filter === 'all' || filter === g.ownership_type).length && <p>{label('empty')}</p>}
+      <div className="flex flex-wrap gap-2"><Button disabled={pending || list.isFetching || list.isError || page === 1} onClick={() => setPage(page - 1)}>{label('prev')}</Button><span>{label('page')} {page}</span><Button disabled={pending || list.isFetching || !list.isSuccess || !list.data || page * 25 >= list.data.total} onClick={() => setPage(page + 1)}>{label('next')}</Button></div>
     </section>
-    <Button disabled={pending} onClick={() => { setId(null); setMetadata(initial); setExternal(''); setUrl(''); setStale(false); setError(''); setNotice(''); setResult(undefined); setConfirm(false) }}>{label('create')}</Button>
+    <Button disabled={pending} onClick={() => { setId(null); setMetadata(initial); setExternal(''); setUrl(''); autoUrl.current = null; setStale(false); setError(''); setNotice(''); setResult(undefined); setConfirm(false) }}>{label('create')}</Button>
     {id && (detail.isFetching || history.isFetching) && <p role="status">{label('loading')}</p>}
     {id && (detail.isError || history.isError) && <p role="alert">{label(errorKey(detail.error ?? history.error))}</p>}
-    <form className="grid gap-3 rounded border border-line p-4 md:grid-cols-2" onSubmit={e => { e.preventDefault(); void act(() => group && id ? groupsApi.edit(group, metadata) : groupsApi.create({ ...metadata, external_group_id: external, canonical_url: url }), id ?? undefined, !id) }}>
+    <form noValidate className="grid gap-3 rounded border border-line p-4 md:grid-cols-2" onSubmit={e => {
+      e.preventDefault()
+      if (unavailable || busy.current) return
+      for (const field of Array.from(e.currentTarget.elements)) {
+        if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) continue
+        if (!field.checkValidity() || (field === urlInput.current && url !== canonicalGroupUrl(external))) {
+          field.focus(); field.reportValidity(); return
+        }
+      }
+      void act(() => group && id ? groupsApi.edit(group, metadata) : groupsApi.create({ ...metadata, external_group_id: external, canonical_url: url }), id ?? undefined, !id) }}>
       <fieldset disabled={unavailable} className="contents">
-        {!id && <><label>{label('external')}<input className={fieldClass} required pattern="[1-9][0-9]{0,39}" value={external} onChange={e => setExternal(e.target.value)} /></label><label>{label('url')}<input className={fieldClass} required type="url" value={url} onChange={e => setUrl(e.target.value)} /></label></>}
+        {!id && <>
+          <label>{label('external')}<input className={fieldClass} required pattern="[1-9][0-9]{0,39}" value={external} onChange={e => {
+            const next = e.target.value
+            setExternal(next)
+            if (url === '' || url === autoUrl.current) {
+              const derived = /^[1-9][0-9]{0,39}$/.test(next) ? canonicalGroupUrl(next) : ''
+              setUrl(derived); autoUrl.current = derived || null
+            }
+          }} /></label>
+          <div><label>{label('url')}<input ref={urlInput} className={fieldClass} required type="url" value={url} aria-invalid={urlMismatch} aria-describedby="group-url-help group-url-error" onChange={e => { setUrl(e.target.value); autoUrl.current = null }} /></label>
+            <p id="group-url-help">{label('urlHelp')}</p>
+            <p id="group-url-error" role={urlMismatch ? 'alert' : undefined}>{urlMismatch && label('urlMismatch')}</p>
+          </div>
+        </>}
         {id && group && <p>{group.canonical_url} · {label('version')} {group.version} · {label('activeRules')} {group.active_rules_id ?? label('no_approved_rules')} {group.archived_at && label('archived')}</p>}
         {input('display_name', 'name')}{select('ownership_type', 'type', ['unknown', 'own_admin', 'other_joined'])}
         {select('source', 'source', ['unknown', 'manual_attestation'])}{select('declared_role', 'role', ['unknown', 'owner', 'admin', 'moderator', 'member'])}
