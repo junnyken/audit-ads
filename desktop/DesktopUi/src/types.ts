@@ -9,6 +9,7 @@ export type DesktopViewKey =
   | 'health_tokens'
   | 'workspace_ops'
   | 'groups'
+  | 'email_registry'
   | 'settings'
 
 export interface WebOptionDto {

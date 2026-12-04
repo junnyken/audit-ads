@@ -3,6 +3,7 @@ import type { Group, Revision, Check } from '../../../../frontend/src/lib/groups
 import type { AppShellWebStateDto } from '../types'
 import { authPresentation } from '../lib/authState'
 import { Button } from '../components/ui/button'
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../components/ui/dialog'
 import { Textarea } from '../components/ui/textarea'
 import { GroupMetadataForm, GroupRulesForm, type GroupWrite } from './GroupsEditor'
 
@@ -62,11 +63,25 @@ export function GroupsTab({ state }: { state: AppShellWebStateDto }) {
   const [error, setError] = useState('')
   const [editor, setEditor] = useState<'create' | 'edit' | 'rules' | null>(null)
   const [revision, setRevision] = useState<Revision | undefined>()
+  const [confirmation, setConfirmation] = useState<{ write: GroupWrite; title: string; description: string } | null>(null)
+  const confirmTrigger = useRef<HTMLButtonElement | null>(null)
+  const cancelConfirmation = useRef<HTMLButtonElement | null>(null)
+  const writeLock = useRef(false)
+  const restoreFocus = useRef(false)
+  const reloadButton = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => {
+    if (!busy && restoreFocus.current) {
+      restoreFocus.current = false
+      const trigger = confirmTrigger.current
+      if (trigger?.isConnected && !trigger.disabled) trigger.focus()
+      else reloadButton.current?.focus()
+    }
+  }, [busy])
   const [stale, setStale] = useState(false)
   const active = useRef<AbortController | null>(null)
   const allowed = groupsAllowed(state)
   useEffect(() => () => active.current?.abort(), [])
-  useEffect(() => { active.current?.abort(); setEditor(null); setEditor(null); setDetail(null); setRules([]); setText(''); setListing(null); setCheck(null); setBusy(false) }, [allowed, state.userEmail, state.workspaceDisplay])
+  useEffect(() => { active.current?.abort(); setConfirmation(null); setEditor(null); setDetail(null); setRules([]); setText(''); setListing(null); setCheck(null); setBusy(false) }, [allowed, state.userEmail, state.workspaceDisplay])
   function invalidate() { active.current?.abort(); setCheck(null); setBusy(false) }
   async function run(task: (signal: AbortSignal) => Promise<void>) {
     invalidate()
@@ -97,7 +112,8 @@ export function GroupsTab({ state }: { state: AppShellWebStateDto }) {
     })
   }
   async function save(write: GroupWrite): Promise<boolean> {
-    if (!allowed || busy || stale) return false
+    if (!allowed || busy || stale || writeLock.current) return false
+    writeLock.current = true
     invalidate()
     const controller = new AbortController(); active.current = controller
     setBusy(true); setError('')
@@ -119,7 +135,7 @@ export function GroupsTab({ state }: { state: AppShellWebStateDto }) {
         setError(e instanceof Error ? e.message : 'Không thể ghi Groups Cloud. Hãy tải lại.')
       }
       return false
-    } finally { if (!controller.signal.aborted) setBusy(false) }
+    } finally { writeLock.current = false; if (!controller.signal.aborted) setBusy(false) }
   }
   async function evaluate() {
     if (!detail) return
@@ -136,9 +152,9 @@ export function GroupsTab({ state }: { state: AppShellWebStateDto }) {
   }
   if (!allowed) return <div className="p-6 text-muted-foreground">Groups cần phiên Cloud đã xác minh và quyền owner/admin. Hãy kiểm tra tại Cài đặt.</div>
   const labels: Record<string, string> = { not_checked: 'Chưa kiểm tra', violations: 'Có nội dung bị chặn', warnings: 'Có cảnh báo', no_matches: 'Không tìm thấy khớp theo nội quy đã duyệt' }
-  return <section className="space-y-4 p-6" aria-label="Groups Cloud">
+  return <section className="group-backup-contrast space-y-4 p-6" aria-label="Groups Cloud">
     <div className="flex flex-wrap gap-2">
-      <Button disabled={busy} onClick={() => void load(1)}>Tải Groups Cloud</Button>
+      <Button ref={reloadButton} disabled={busy} onClick={() => void load(1)}>Tải Groups Cloud</Button>
       <Button disabled={busy || stale} onClick={() => { setEditor('create') }}>Tạo Group</Button>
     </div>
     <p className="text-sm text-muted-foreground">Dữ liệu từ Cloud. Kiểm tra nội dung theo nội quy khai báo; không bảo đảm bài được duyệt.</p>
@@ -163,7 +179,7 @@ export function GroupsTab({ state }: { state: AppShellWebStateDto }) {
       <Button variant="outline" disabled={busy} onClick={() => void select(detail.id)}>Tải lại chi tiết / nội quy</Button>
       <Button variant="outline" disabled={busy || stale || !!detail.archived_at} onClick={() => setEditor('edit')}>Sửa Group</Button>{' '}
       <Button variant="outline" disabled={busy || stale || !!detail.archived_at} onClick={() => { setRevision(undefined); setEditor('rules') }}>Tạo bản nháp nội quy</Button>{' '}
-      <Button variant="outline" disabled={busy || stale || !!detail.archived_at} onClick={() => { if (window.confirm(`Lưu trữ Group “${detail.display_name}”? Lịch sử vẫn được giữ.`)) void save({ operation: 'archive', groupId: detail.id, version: detail.version, payload: {} }) }}>Lưu trữ Group</Button>
+      <Button variant="outline" disabled={busy || stale || !!detail.archived_at} onClick={event => { confirmTrigger.current = event.currentTarget; setConfirmation({ title: 'Lưu trữ Group?', description: `Lưu trữ “${detail.display_name}”. Lịch sử vẫn được giữ.`, write: { operation: 'archive', groupId: detail.id, version: detail.version, payload: {} } }) }}>Lưu trữ Group</Button>
       {editor === 'edit' && <GroupMetadataForm key={detail.id + ':edit'} group={detail} disabled={busy || stale} save={save} cancel={() => setEditor(null)} />}
       {editor === 'rules' && <GroupRulesForm key={detail.id + (revision?.id ?? ':new')} group={detail} revision={revision} disabled={busy || stale} save={save} cancel={() => setEditor(null)} />}
       <h3 className="font-medium">Nội quy Cloud</h3>
@@ -171,7 +187,7 @@ export function GroupsTab({ state }: { state: AppShellWebStateDto }) {
       {rules.map(revision => <details key={revision.id} className="rounded border p-2"><summary>Revision {revision.revision} · {revision.state} · {revision.rules_json.length} quy tắc</summary>
         {revision.state === 'draft' && <div className="flex gap-2">
           <Button disabled={busy || stale || !!detail.archived_at} onClick={() => { setRevision(revision); setEditor('rules') }}>Sửa bản nháp {revision.revision}</Button>
-          <Button disabled={busy || stale || !!detail.archived_at} onClick={() => { if (window.confirm('Duyệt bản nháp nội quy này để dùng khi kiểm tra nội dung?')) void save({ operation: 'approve', groupId: detail.id, version: detail.version, revisionId: revision.id, payload: {} }) }}>Duyệt nội quy {revision.revision}</Button>
+          <Button disabled={busy || stale || !!detail.archived_at} onClick={event => { confirmTrigger.current = event.currentTarget; setConfirmation({ title: 'Duyệt nội quy?', description: `Dùng bản nháp ${revision.revision} khi kiểm tra nội dung trên Cloud.`, write: { operation: 'approve', groupId: detail.id, version: detail.version, revisionId: revision.id, payload: {} } }) }}>Duyệt nội quy {revision.revision}</Button>
         </div>}
         {revision.rules_json.map(rule => <p key={rule.rule_id} className="text-sm break-words">{rule.rule_id} · {rule.severity} · {rule.mode}: {rule.terms.join(', ')} · Ngoại lệ: {rule.exceptions.join(', ') || '—'}</p>)}
       </details>)}
@@ -184,5 +200,19 @@ export function GroupsTab({ state }: { state: AppShellWebStateDto }) {
           {check.matches.map(match => <p key={match.rule_id}>{match.rule_id}: {match.severity} · {match.count} lần</p>)}</> : 'Chưa có kết quả kiểm tra cho nội dung hiện tại.'}
       </div>
     </div>}
+    <Dialog open={!!confirmation} onOpenChange={open => { if (!open) setConfirmation(null) }}>
+      <DialogContent className="group-backup-contrast" onOpenAutoFocus={event => { event.preventDefault(); cancelConfirmation.current?.focus() }}
+        onCloseAutoFocus={event => { event.preventDefault(); if (busy) restoreFocus.current = true; else confirmTrigger.current?.focus() }}>
+        <DialogTitle>{confirmation?.title}</DialogTitle>
+        <DialogDescription>{confirmation?.description}</DialogDescription>
+        <Button ref={cancelConfirmation} variant="outline" onClick={() => setConfirmation(null)}>Hủy</Button>
+        <Button disabled={busy || stale} onClick={() => {
+          if (!confirmation) return
+          const { write } = confirmation
+          setConfirmation(null)
+          void save(write)
+        }}>Xác nhận</Button>
+      </DialogContent>
+    </Dialog>
   </section>
 }

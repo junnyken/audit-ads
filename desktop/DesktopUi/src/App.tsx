@@ -1,3 +1,4 @@
+import { EmailRegistryTab } from '@/views/EmailRegistryTab'
 import { useEffect, useState } from 'react'
 import { AppShellLayout } from '@/components/AppShellLayout'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -80,6 +81,8 @@ export default function App() {
         return <HealthTokensTab state={state} />
       case 'workspace_ops':
         return <WorkspaceOpsTab state={state} />
+      case 'email_registry':
+        return <EmailRegistryTab state={state} />
       case 'groups':
         return <GroupsTab key={[state.authStatus, state.isAuthExpired, state.isOfflineSnapshot, state.userEmail, state.userRole, state.workspaceDisplay, state.settings.backendBaseUrl, state.lastVerifiedAt].join('|')} state={state} />
       case 'settings':

@@ -24,6 +24,7 @@ internal sealed partial class MainWindow
         AppView.HealthTokens => "health_tokens",
         AppView.WorkspaceOps => "workspace_ops",
         AppView.Groups => "groups",
+        AppView.EmailRegistry => "email_registry",
         AppView.Settings => "settings",
         _ => "overview",
     };
@@ -37,6 +38,7 @@ internal sealed partial class MainWindow
         "health_tokens" => AppView.HealthTokens,
         "workspace_ops" => AppView.WorkspaceOps,
         "groups" => AppView.Groups,
+        "email_registry" => AppView.EmailRegistry,
         "settings" => AppView.Settings,
         _ => AppView.Overview,
     };
@@ -1284,6 +1286,41 @@ internal sealed partial class MainWindow
         return fallback;
     }
 
+    private async Task HandleEmailRegistryRequest(JsonElement root)
+    {
+        var requestId = GetStr(root, "requestId");
+        if (!Guid.TryParseExact(requestId, "D", out _)) return;
+        MaskedEmailPage? data = null;
+        string? error = "request_failed";
+        var token = _config.GetJwt(); var backend = _config.BackendBaseUrl;
+        var user = _currentUser?.Id; var workspace = _currentUser?.Workspace?.Id;
+        var role = _currentUser?.Role; var email = _config.UserEmail;
+        bool Same() => CurrentAuthStatus == "verified" && token == _config.GetJwt() && backend == _config.BackendBaseUrl &&
+            user == _currentUser?.Id && workspace == _currentUser?.Workspace?.Id && role == _currentUser?.Role && email == _config.UserEmail;
+        try
+        {
+            var fields = root.EnumerateObject().Select(p => p.Name).ToArray();
+            if (root.GetRawText().Length > 512 || fields.Length != fields.Distinct().Count() ||
+                fields.Any(p => p is not ("action" or "requestId" or "operation" or "page")) ||
+                GetStr(root, "operation") != "list" || !root.GetProperty("page").TryGetInt32(out var page) || page < 1 || page > 1000)
+                throw new InvalidOperationException();
+            if (!Same() || string.IsNullOrWhiteSpace(user) || string.IsNullOrWhiteSpace(workspace) || role is not ("owner" or "admin"))
+                throw new InvalidOperationException("forbidden");
+            var before = await _api.GetCurrentUserAsync();
+            if (!Same() || before.Id != user || before.Workspace?.Id != workspace || before.Role != role ||
+                !string.Equals(before.Email, email, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("forbidden");
+            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
+            data = await new EmailRegistryCloud(http).List(backend, token, page);
+            var after = await _api.GetCurrentUserAsync();
+            if (!Same() || after.Id != user || after.Workspace?.Id != workspace || after.Role != role ||
+                !string.Equals(after.Email, email, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("forbidden");
+            error = null;
+        }
+        catch (Exception ex) { data = null; error = ex is InvalidOperationException && ex.Message == "forbidden" ? "forbidden" : "request_failed"; }
+        _overviewWebView?.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(
+            new EmailRegistryReply("email_registry_reply", requestId, data, error)));
+    }
+
     private async Task HandleGroupsRequest(JsonElement root)
     {
         var requestId = GetStr(root, "requestId");
@@ -1368,6 +1405,7 @@ internal sealed partial class MainWindow
                 using var doc = JsonDocument.Parse(rawJson);
                 var root = doc.RootElement;
                 var action = GetStr(root, "action").Trim();
+                if (action == "email_registry_request") { await HandleEmailRegistryRequest(root); return; }
                 if (action == "groups_request") { await HandleGroupsRequest(root); return; }
                 if (string.IsNullOrEmpty(action)) return;
 

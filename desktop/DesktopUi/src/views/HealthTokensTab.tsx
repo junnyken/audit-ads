@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { WorkInbox } from './WorkInbox'
 import {
   Activity,
   Bell,
@@ -35,7 +36,7 @@ function resolveHealthVariant(status: string): 'destructive' | 'warning' | 'succ
 }
 
 export function HealthTokensTab({ state }: { state: AppShellWebStateDto }) {
-  const [activeTab, setActiveTab] = useState<'health' | 'tokens' | 'readiness' | 'drafts' | 'audit'>('health')
+  const [activeTab, setActiveTab] = useState<'inbox' | 'health' | 'tokens' | 'readiness' | 'drafts' | 'audit'>('inbox')
   const [healthSearch, setHealthSearch] = useState('')
   const [healthFilter, setHealthFilter] = useState('all')
   const [auditSearch, setAuditSearch] = useState('')
@@ -145,6 +146,7 @@ export function HealthTokensTab({ state }: { state: AppShellWebStateDto }) {
           value={activeTab}
           onChange={setActiveTab}
           items={[
+            { value: 'inbox', label: 'WorkInbox' },
             { value: 'health', label: 'Sức khỏe TKQC', count: state.accountHealthRows.length },
             { value: 'tokens', label: 'Meta Token', count: state.metaConnections.length },
             { value: 'readiness', label: 'Readiness', count: state.readinessRows.length },
@@ -153,6 +155,8 @@ export function HealthTokensTab({ state }: { state: AppShellWebStateDto }) {
           ]}
         />
       </div>
+
+      {activeTab === 'inbox' && <WorkInbox state={state} />}
 
       {/* TAB A: Account Health */}
       {activeTab === 'health' && (

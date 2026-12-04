@@ -28,6 +28,7 @@ internal enum AppView
     HealthTokens,
     WorkspaceOps,
     Groups,
+    EmailRegistry,
     Settings,
 }
 
@@ -1079,12 +1080,12 @@ internal sealed partial class MainWindow : Window
 
     private async Task<BrowserEventResponseDto> OnBridgeBrowserEventAsync(BrowserEventPayloadDto payload)
     {
-        AppendLog($"Extension Event: {payload.EventType} | Via '{payload.ViaLabel}' | {payload.Detail}");
         var evType = (payload.EventType ?? "").Trim().ToUpperInvariant();
         var isKeepAliveOk = string.Equals(evType, "KEEPALIVE_OK", StringComparison.OrdinalIgnoreCase);
         var isPageInviteOk = string.Equals(evType, "PAGE_INVITE_FOLLOWERS_OK", StringComparison.OrdinalIgnoreCase);
         var isPendingInvitesCount = string.Equals(evType, "PAGE_PENDING_INVITES_COUNT", StringComparison.OrdinalIgnoreCase);
         var isSafetyFreeze = evType is "IP_LEAK_BLOCKED" or "SAFETY_CHALLENGE";
+        if (!isPageInviteOk) AppendLog($"Extension Event: {payload.EventType} | Via '{payload.ViaLabel}' | {payload.Detail}");
 
         ViaWorkspaceEntry? matched = null;
         matched = _vias.FirstOrDefault(v =>
@@ -1328,31 +1329,8 @@ internal sealed partial class MainWindow : Window
         }
         else if (isPageInviteOk)
         {
-            _queue.MarkItemCompleted(resolvedViaId, resolvedViaLabel);
-            int invitedAdded = 1;
-            if (!string.IsNullOrWhiteSpace(payload.Detail))
-            {
-                var m = System.Text.RegularExpressions.Regex.Match(payload.Detail, @"(\d+)\s*lời mời", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                if (m.Success && int.TryParse(m.Groups[1].Value, out var parsedCount) && parsedCount >= 0)
-                {
-                    invitedAdded = parsedCount;
-                }
-            }
-            if (invitedAdded > 0)
-            {
-                _config.TotalPageFollowerInvitesSent += invitedAdded;
-                try { _config.Save(); } catch { }
-            }
-            var pages = _pagesSummary?.Items ?? new List<FanpageItemDto>();
-            var matchedPage = pages.FirstOrDefault(p =>
-                (!string.IsNullOrWhiteSpace(payload.ExternalPageId) && string.Equals(p.ExternalPageId, payload.ExternalPageId.Trim(), StringComparison.OrdinalIgnoreCase)) ||
-                (!string.IsNullOrWhiteSpace(payload.PageId) && string.Equals(p.Id, payload.PageId.Trim(), StringComparison.OrdinalIgnoreCase)) ||
-                (!string.IsNullOrWhiteSpace(payload.PageName) && string.Equals(p.Name, payload.PageName.Trim(), StringComparison.OrdinalIgnoreCase)));
-            if (matchedPage != null)
-            {
-                SetPagePendingInviteCount(matchedPage, 0, renderNow: false);
-            }
-            AppendLog($"🤝 [Auto-Invite Page] Via '{resolvedViaLabel ?? "Via"}' hoàn tất mời theo dõi Fanpage ({payload.Detail ?? "OK"}). Tổng tích lũy: {_config.TotalPageFollowerInvitesSent} lời mời.");
+            ReportFollowInviteEvidence(FollowInviteEvidence.Start(_config.TotalPageFollowerInvitesSent)
+                .End(FollowInviteEnd.ClientEvent));
             _ = Dispatcher.BeginInvoke(() =>
             {
                 if (!_overviewWebViewFailed || _activeView is AppView.PagesBm or AppView.Automation or AppView.Overview)
@@ -5108,6 +5086,15 @@ internal sealed partial class MainWindow : Window
         return target;
     }
 
+    private void ReportFollowInviteEvidence(FollowInviteEvidence evidence)
+    {
+        // Pause only this queue's invite work; do not acknowledge it as completed.
+        if (evidence.Terminal && _queue.Current.CurrentTaskTitle.StartsWith("Auto-Invite Follow:", StringComparison.Ordinal))
+            _queue.Pause();
+        _ = Dispatcher.BeginInvoke(() => AppendLog(
+            $"⚠ [FollowInvite] stage={evidence.Stage} code={evidence.Code} attempted_send_actions={evidence.AttemptedSendActions} verified_sent=unknown pending=unknown legacy_unverified={evidence.LegacyUnverifiedTotal}"));
+    }
+
     private async Task RunNativeUiAutoInviteForPageAsync(FanpageItemDto page, int maxInvites)
     {
         try { _autoInviteCts?.Cancel(); } catch { }
@@ -5120,9 +5107,14 @@ internal sealed partial class MainWindow : Window
         });
 
         var ct = cts.Token;
+        var evidence = FollowInviteEvidence.Start(_config.TotalPageFollowerInvitesSent);
+        ReportFollowInviteEvidence(evidence);
+        bool sawUiError = false;
         try
         {
             await Task.Delay(3800, ct).ConfigureAwait(false);
+            evidence = evidence.Observe("waiting_ui");
+            ReportFollowInviteEvidence(evidence);
             int detectedCount = -1;
             bool modalOpened = false;
             int invitedClicks = 0;
@@ -5193,14 +5185,15 @@ internal sealed partial class MainWindow : Window
                                  x.Name.StartsWith("Send invitation", StringComparison.OrdinalIgnoreCase) ||
                                  x.Name.StartsWith("Send invite", StringComparison.OrdinalIgnoreCase)));
                             int preSendCount = TryExtractParenthesizedCount(preSendBtn.Name);
+                            if (preSendBtn.El != null || reactTabEl.El != null || commentTabEl.El != null)
+                                evidence = evidence.Observe("modal_visible");
 
                             int modalTotalPending = Math.Max(reactTabCount + commentTabCount, preSendCount);
                             if (modalTotalPending > 0 && modalTotalPending != detectedCount)
                             {
                                 detectedCount = modalTotalPending;
                                 SetPagePendingInviteCount(page, modalTotalPending, renderNow: true);
-                                _ = Dispatcher.BeginInvoke(() =>
-                                    AppendLog($"🔔 [Auto-Invite] Phát hiện {modalTotalPending} người cần mời trên '{page.Name}' (Cảm xúc: {reactTabCount} • Bình luận: {commentTabCount})."));
+                                ReportFollowInviteEvidence(evidence);
                             }
 
                             var checkBoxes = elements
@@ -5212,8 +5205,7 @@ internal sealed partial class MainWindow : Window
                             {
                                 if (TryInvokeElementNonIntrusive(commentTabEl.El))
                                 {
-                                    _ = Dispatcher.BeginInvoke(() =>
-                                        AppendLog($"💬 [Auto-Invite] Tab Cảm xúc trống -> tự động chuyển sang tab '{commentTabEl.Name}' trên Page '{page.Name}'..."));
+                                    ReportFollowInviteEvidence(evidence);
                                     System.Threading.Thread.Sleep(550);
                                     return false;
                                 }
@@ -5313,10 +5305,10 @@ internal sealed partial class MainWindow : Window
                             if (confirmSendBtns.Count > 0 && invitedClicks > 0)
                             {
                                 var finalBtn = confirmSendBtns[0];
+                                evidence = evidence.AttemptSend();
                                 if (TryInvokeElementNonIntrusive(finalBtn.El))
                                 {
-                                    _ = Dispatcher.BeginInvoke(() =>
-                                        AppendLog($"🚀 [Auto-Invite] Đã tự động chọn tất cả ({invitedClicks} người bình luận & thả cảm xúc) và nhấn '{finalBtn.Name}' thành công!"));
+                                    ReportFollowInviteEvidence(evidence);
                                     return true;
                                 }
                             }
@@ -5332,6 +5324,7 @@ internal sealed partial class MainWindow : Window
                                 for (int i = 0; i < toClick && !ct.IsCancellationRequested; i++)
                                 {
                                     var b = singleInviteBtns[i];
+                                    evidence = evidence.AttemptSend();
                                     if (TryInvokeElementNonIntrusive(b.El))
                                     {
                                         invitedClicks++;
@@ -5398,8 +5391,7 @@ internal sealed partial class MainWindow : Window
                             {
                                 detectedCount = parsedNum;
                                 SetPagePendingInviteCount(page, parsedNum, renderNow: true);
-                                _ = Dispatcher.BeginInvoke(() =>
-                                    AppendLog($"🔍 [Auto-Invite] Fanpage '{page.Name}' hiện có {parsedNum} người bày tỏ cảm xúc cần mời theo dõi!"));
+                                ReportFollowInviteEvidence(evidence);
                             }
                             if (parsedNum == 0)
                             {
@@ -5423,8 +5415,7 @@ internal sealed partial class MainWindow : Window
                             if (sendBtn.El != null && TryInvokeElementNonIntrusive(sendBtn.El))
                             {
                                 modalOpened = true;
-                                _ = Dispatcher.BeginInvoke(() =>
-                                    AppendLog($"🤖 [Auto-Invite] Đã kích hoạt ngầm nút 'Gửi lời mời' trên Meta Business Suite cho Page '{page.Name}' (không chiếm chuột)..."));
+                                ReportFollowInviteEvidence(evidence);
                             }
                         }
 
@@ -5433,39 +5424,33 @@ internal sealed partial class MainWindow : Window
 
                     if (completed)
                     {
-                        var sentNow = invitedClicks > 0 ? invitedClicks : Math.Max(0, detectedCount);
-                        if (sentNow > 0)
-                        {
-                            _config.TotalPageFollowerInvitesSent += sentNow;
-                            try { _config.Save(); } catch { }
-                            SetPagePendingInviteCount(page, 0, renderNow: true);
-                            _ = Dispatcher.BeginInvoke(() =>
-                                AppendLog($"✅ [Auto-Invite Hoàn tất] Đã tự động mời {sentNow} người tương tác theo dõi Fanpage '{page.Name}'! (Còn cần mời: 0)"));
-                        }
-                        else
-                        {
-                            SetPagePendingInviteCount(page, 0, renderNow: true);
-                            _ = Dispatcher.BeginInvoke(() =>
-                                AppendLog($"✓ [Auto-Invite] Fanpage '{page.Name}' hiện có 0 người mới cần mời theo dõi."));
-                        }
-                        var holderVia = ResolveEffectiveViaForPage(page);
-                        _queue.MarkItemCompleted(holderVia?.ViaId, holderVia?.Label);
+                        evidence = evidence.End(FollowInviteEnd.Completed);
+                        ReportFollowInviteEvidence(evidence);
                         _ = Dispatcher.BeginInvoke(RenderCurrentView);
                         return;
                     }
                 }
                 catch (OperationCanceledException)
                 {
+                    evidence = evidence.End(FollowInviteEnd.Cancelled);
                     break;
                 }
-                catch { }
+                catch
+                {
+                    sawUiError = true;
+                    ReportFollowInviteEvidence(evidence.End(FollowInviteEnd.Exception));
+                }
 
                 await Task.Delay(2500, ct).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) { evidence = evidence.End(FollowInviteEnd.Cancelled); }
+        catch { evidence = evidence.End(FollowInviteEnd.Exception); }
         finally
         {
+            if (!evidence.Terminal) evidence = evidence.End(ct.IsCancellationRequested
+                ? FollowInviteEnd.Cancelled : sawUiError ? FollowInviteEnd.Exception : FollowInviteEnd.Timeout);
+            ReportFollowInviteEvidence(evidence);
             if (ReferenceEquals(_autoInviteCts, cts))
             {
                 _autoInviteCts = null;

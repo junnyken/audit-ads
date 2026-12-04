@@ -55,12 +55,21 @@ jobs:
       - name: Build and pack exact Desktop UI
         working-directory: desktop/DesktopUi
         run: npm run build
-      - name: Portable auth state and groups contracts (no GUI login)
+      - name: Scoped contrast contracts
+        working-directory: desktop/DesktopUi
+        run: node --test src/test/desktop.groupBackupContrast.test.mjs
+      - name: Portable desktop contracts (no GUI login or provider sends)
         run: |
           dotnet run --project desktop/tests/AuthContracts/AuthContracts.csproj --configuration Release
           if ($LASTEXITCODE -ne 0) { throw 'AuthContracts failed' }
           dotnet run --project desktop/tests/GroupsContracts/GroupsContracts.csproj --configuration Release
           if ($LASTEXITCODE -ne 0) { throw 'GroupsContracts failed' }
+          dotnet run --project desktop/tests/BackupConfigContracts/BackupConfigContracts.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw 'BackupConfigContracts failed' }
+          dotnet run --project desktop/tests/EmailRegistryContracts/EmailRegistryContracts.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw 'EmailRegistryContracts failed' }
+          dotnet run --project desktop/tests/FollowInviteContracts/FollowInviteContracts.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw 'FollowInviteContracts failed' }
       - name: Publish unsigned Windows x64 candidate
         run: >-
           dotnet publish desktop/AdsOpsDesktop/AdsOpsDesktop.csproj

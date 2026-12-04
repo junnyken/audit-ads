@@ -100,6 +100,52 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Group/Backup only; portal dialogs carry the same scope explicitly. */
+.group-backup-contrast {
+  --gb-primary: #1d4ed8;
+  --gb-primary-hover: #1e40af;
+  --gb-error: #b91c1c;
+  --gb-border: #1d4ed8;
+  --gb-focus: #1d4ed8;
+}
+
+.dark .group-backup-contrast {
+  --gb-primary: #2563eb;
+  --gb-primary-hover: #1d4ed8;
+  --gb-error: #fca5a5;
+  --gb-border: #94a3b8;
+  --gb-focus: #93c5fd;
+}
+
+.dark[data-palette="emerald"] .group-backup-contrast {
+  --gb-primary: #047857;
+  --gb-primary-hover: #065f46;
+  --gb-error: #fca5a5;
+  --gb-border: #6ee7b7;
+  --gb-focus: #6ee7b7;
+}
+
+.group-backup-contrast button.bg-primary {
+  color: #ffffff;
+  background-color: var(--gb-primary);
+  border: 1px solid var(--gb-border);
+}
+
+.group-backup-contrast button.bg-primary:hover {
+  /* Opaque hover: no assumed alpha backdrop. Disabled opacity stays native. */
+  background-color: var(--gb-primary-hover);
+}
+
+.group-backup-contrast button.bg-primary:focus-visible {
+  outline: 2px solid var(--gb-focus);
+  outline-offset: 2px;
+}
+
+.group-backup-contrast .text-destructive,
+.group-backup-contrast [role="alert"] {
+  color: var(--gb-error);
+}
+
 /* Impeccable Studio Surface & Hairline Utilities */
 .studio-panel {
   background-color: hsl(var(--card));
