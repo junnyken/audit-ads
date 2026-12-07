@@ -52,7 +52,7 @@ afterEach(() => {
 })
 
 it.each(['missing', 'unknown', 'error'] as const)('%s health summary keeps zero-valued DTO defaults unknown', outcome => {
-  const optionalSources = outcome === 'missing' ? {} : {
+  const optionalSources: NonNullable<AppShellWebStateDto['optionalSources']> = outcome === 'missing' ? {} : {
     healthSummary: source({ outcome, hasData: false, lastSuccessAt: '', error: outcome === 'error' ? 'Không tải được nguồn' : '' }),
   }
   render(<HealthTokensTab state={fixture(optionalSources)} />)

@@ -10,8 +10,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.models import entities as e
 from app.core.errors import ArchivedEntityError, ConflictError, NotFoundError
+from app.models import entities as e
 from app.services.audit import AuditLogService
 from app.services.base import snapshot
 from app.services.discovery_sweep import ConnectionSweepOutcome, DiscoverySweepService
@@ -94,10 +94,10 @@ def test_archived_bm_preserves_identity_mapping_metadata_and_history(ctx):
             run, external_user_id='300', personal_account_reference_id=uuid.uuid4())]:
         first = Mock(scalar_one_or_none=Mock(return_value=NS(safe_metadata_json={})))
         results = iter([first])
-        with patch.object(ctx.session, 'execute', side_effect=lambda *a, **k: next(results, None) or execute(*a, **k)), \
-             patch('app.services.meta_discovery.get_or_404', return_value=NS(archived_at=None)):
-            with pytest.raises(ArchivedEntityError):
-                call()
+        with patch.object(ctx.session, 'execute', side_effect=lambda *a, results=results, **k: next(results, None) or execute(*a, **k)), \
+             patch('app.services.meta_discovery.get_or_404', return_value=NS(archived_at=None)), \
+             pytest.raises(ArchivedEntityError):
+            call()
     assert snapshot(bm) == before and snapshot(account) == mapping and history(ctx) == audits
     run.workspace_id = uuid.uuid4()
     with pytest.raises(NotFoundError):

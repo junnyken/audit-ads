@@ -26,7 +26,13 @@ from app.api.deps import Ctx, OwnerCtx, WriteCtx
 from app.core.config import get_settings
 from app.core.email_and_bot_guard import is_bootstrap_owner_workspace
 from app.core.enums import DataFreshness, DiscoveryRunStatus, MetaEnvironment, WorkspaceRole
-from app.core.errors import ArchivedEntityError, AuthorizationError, ConflictError, NotFoundError, ValidationError
+from app.core.errors import (
+    ArchivedEntityError,
+    AuthorizationError,
+    ConflictError,
+    NotFoundError,
+    ValidationError,
+)
 from app.models.entities import AuditLog
 from app.models.meta_discovery import BusinessManagerDiscoveryRun
 from app.models.meta_operations import (
