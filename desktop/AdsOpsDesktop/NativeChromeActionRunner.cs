@@ -355,27 +355,9 @@ public static class NativeChromeActionRunner
         return false;
     }
 
-    private static void NavigateNativeProfileStep(IntPtr hwnd, string safeProfile, string stepKey, string stepUrl)
+    private static void NavigateNativeProfileStep(IntPtr hwnd, string stepKey, CancellationToken ct)
     {
-        if (TryInvokeFacebookSectionNav(hwnd, stepKey))
-        {
-            return;
-        }
-
-        try
-        {
-            var chromeExe = ExtensionProvisioner.FindChromeExecutable() ?? "chrome.exe";
-            var psi = new ProcessStartInfo
-            {
-                FileName = chromeExe,
-                UseShellExecute = !System.IO.File.Exists(chromeExe),
-            };
-            // Intentionally omit --new-window so the existing native profile window handles navigation
-            psi.ArgumentList.Add($"--profile-directory={safeProfile}");
-            psi.ArgumentList.Add(stepUrl);
-            using var p = Process.Start(psi);
-        }
-        catch { }
+        NativeNavigationPolicy.RequireSuccessfulAttempt(TryInvokeFacebookSectionNav(hwnd, stepKey), ct);
     }
 
     /// <summary>Finds an unpressed Like button inside the Chrome viewport and invokes it via UIAutomation.</summary>
@@ -615,7 +597,7 @@ public static class NativeChromeActionRunner
                 if (!ct.IsCancellationRequested && IsWindow(hwnd) &&
                     Uri.TryCreate(finalTarget, UriKind.Absolute, out _))
                 {
-                    NavigateNativeProfileStep(hwnd, safeProfile, isPrePageWarmup ? "pages" : "biz", finalTarget);
+                    NavigateNativeProfileStep(hwnd, isPrePageWarmup ? "pages" : "biz", ct);
                 }
                 return;
             }
@@ -693,7 +675,7 @@ public static class NativeChromeActionRunner
 
                 if (idx > 0 || (!string.Equals(code, "scroll_feed", StringComparison.OrdinalIgnoreCase) && !string.Equals(code, "feed", StringComparison.OrdinalIgnoreCase)))
                 {
-                    NavigateNativeProfileStep(hwnd, safeProfile, code, stepUrl);
+                    NavigateNativeProfileStep(hwnd, code, ct);
                     await Task.Delay(1800, ct).ConfigureAwait(false);
                     if (!IsWindow(hwnd)) return;
                 }
@@ -799,6 +781,7 @@ public static class NativeChromeActionRunner
             }
         }
         catch (OperationCanceledException) { }
+        catch (NativeNavigationStoppedException) { throw; }
         catch (Exception ex)
         {
             log($"⚠️ [Native Runner] Lỗi thực thi cho '{via.Label}': {ex.Message}");

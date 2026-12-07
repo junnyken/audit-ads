@@ -2377,7 +2377,12 @@ internal sealed partial class MainWindow : Window
         if (isolatedMode || windowHandle == IntPtr.Zero) return;
 
         var ct = GetOrCreateActiveRunnersToken();
-        _ = NativeChromeActionRunner.RunIfNeededAsync(
+        _ = RunNativeAsync();
+        async Task RunNativeAsync()
+        {
+            try
+            {
+                await NativeChromeActionRunner.RunIfNeededAsync(
             windowHandle,
             via,
             targetUrl,
@@ -2393,6 +2398,23 @@ internal sealed partial class MainWindow : Window
                 _skipCurrentRunnerStepRequested = false;
                 return true;
             });
+            }
+            catch (NativeNavigationStoppedException)
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    _liveRunnerActive = false;
+                    _liveRunnerPaused = false;
+                    _liveRunnerCompleted = false;
+                    lock (_keepAliveFailedVias) _keepAliveFailedVias.Add(via.ViaId);
+                    _queue.Stop();
+                    _liveActionProgressDetail = NativeNavigationStoppedException.DiagnosticCode;
+                    _liveActionProgressAt = DateTimeOffset.UtcNow;
+                    AppendLog(NativeNavigationStoppedException.DiagnosticCode);
+                    UpdateLiveQueueWidgets();
+                });
+            }
+        }
     }
 
     private void InitLiveRunnerForVia(ViaWorkspaceEntry via, string targetUrl, bool isolatedMode, IntPtr windowHandle)

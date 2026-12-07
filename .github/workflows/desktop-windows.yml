@@ -70,6 +70,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'EmailRegistryContracts failed' }
           dotnet run --project desktop/tests/FollowInviteContracts/FollowInviteContracts.csproj --configuration Release
           if ($LASTEXITCODE -ne 0) { throw 'FollowInviteContracts failed' }
+      - name: Native navigation stop contracts (no Windows automation)
+        run: |
+          dotnet run --project desktop/tests/NativeNavigationContracts/NativeNavigationContracts.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw 'NativeNavigationContracts failed' }
       - name: Publish unsigned Windows x64 candidate
         run: >-
           dotnet publish desktop/AdsOpsDesktop/AdsOpsDesktop.csproj
