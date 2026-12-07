@@ -54,11 +54,12 @@ from app.models.meta_discovery import (
 from app.models.meta_operations import MetaConnection
 from app.services.alert_service import AlertPolicyService
 from app.services.audit import AuditLogService
-from app.services.base import get_or_404, require_active, snapshot
+from app.services.base import diff, get_or_404, require_active, snapshot
 from app.services.extension_context import canonical_external_id
 from app.services.health_service import AccountHealthEvaluationService
 from app.services.meta_provider import AssetDiscovery, MetaBusinessProvider, MetaFailureCode
 from app.services.notification_service import NotificationPlannerService
+from app.services.references import identity_write
 from app.services.registry import AdAccountRegistryService
 
 #: Local aliases, purely so the decision trees below read as the rules they implement.
@@ -459,6 +460,7 @@ class MetaDiscoveryService:
         they do for an account an operator types by hand. Having been seen in Meta is not evidence
         of being ready to run.
         """
+        self._assert_run_scope(run)
         canonical = canonical_external_id(external_account_id)
         if not canonical:
             raise ValidationError(
@@ -483,10 +485,13 @@ class MetaDiscoveryService:
         obs_country = _country_from_timezone(obs_timezone)
 
         business_manager = self._registry_business_manager(run)
+        before = snapshot(business_manager)
         if business_manager.currency is None and obs_currency:
             business_manager.currency = obs_currency
         if business_manager.country is None and obs_country:
             business_manager.country = obs_country
+
+        self._audit_bm_enrichment(business_manager, before, run)
 
         registry = AdAccountRegistryService(self.session, self.workspace_id, self.audit)
         account = registry.create(
@@ -555,6 +560,20 @@ class MetaDiscoveryService:
                 return account
         return None
 
+    def _assert_run_scope(self, run: BusinessManagerDiscoveryRun) -> None:
+        if run.workspace_id != self.workspace_id:
+            raise NotFoundError("Discovery run not found.")
+
+    def _audit_bm_enrichment(self, bm: BusinessManager, before: dict, run) -> None:
+        changed = diff(before, snapshot(bm))
+        if changed:
+            self.session.flush()
+            self.audit.record(
+                action="business_manager.updated", entity_type="business_manager",
+                entity_id=bm.id, before={k: before.get(k) for k in changed}, after=changed,
+                metadata={"discovery_run_id": str(run.id)},
+            )
+
     def _registry_business_manager(self, run: BusinessManagerDiscoveryRun) -> BusinessManager:
         """The registry row for the Business Manager this run read, created if absent.
 
@@ -566,6 +585,7 @@ class MetaDiscoveryService:
         An existing row is reused by external id, so importing a second account does not produce
         a second Business Manager.
         """
+        self._assert_run_scope(run)
         reference = canonical_external_id(run.configured_business_manager_reference)
         if not reference:
             raise ConflictError("This discovery run did not record a Business Manager.")
@@ -577,13 +597,13 @@ class MetaDiscoveryService:
             )
         ).scalar_one_or_none()
         if existing is not None:
-            if existing.archived_at is not None:
-                existing.archived_at = None
+            require_active(existing, label="Business Manager")
+            before = snapshot(existing)
             if run.configured_business_manager_name and (
                 not existing.name or existing.name == reference or existing.name == "BM - Album"
             ):
                 existing.name = run.configured_business_manager_name[:200]
-            self.session.flush()
+            self._audit_bm_enrichment(existing, before, run)
             return existing
 
         business_manager = BusinessManager(
@@ -591,8 +611,9 @@ class MetaDiscoveryService:
             external_id=reference,
             name=run.configured_business_manager_name or reference,
         )
-        self.session.add(business_manager)
-        self.session.flush()
+        with identity_write(self.session, BusinessManager):
+            self.session.add(business_manager)
+            self.session.flush()
         self.audit.record(
             action="business_manager.created",
             entity_type="business_manager",
@@ -1006,6 +1027,7 @@ class MetaDiscoveryService:
     ) -> dict:
         """F3. Operator-confirmed link between an observed Meta `business_user` and an internal
         `PersonalAccountReference`. Never triggered automatically (Rule 31)."""
+        self._assert_run_scope(run)
         canonical_user = canonical_external_id(external_user_id) or external_user_id.strip()
         if not canonical_user:
             raise ValidationError(

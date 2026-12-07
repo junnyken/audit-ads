@@ -6,7 +6,7 @@ name: CI
 # provider is never constructed.
 on:
   push:
-    branches: [main, test/groups-registry-20261201]
+    branches: [main, test/groups-registry-20261201, test/bm-via-stabilization-20261207]
   pull_request:
   workflow_dispatch:
 

@@ -83,6 +83,20 @@ export function HealthTokensTab({ state }: { state: AppShellWebStateDto }) {
 
   return (
     <div className="space-y-5">
+      <section aria-label="Trạng thái nguồn Health Readiness Alerts" className="space-y-1 text-xs">
+        {Object.entries({ healthSummary: 'Health — tổng hợp', healthRows: 'Health — tối đa 100 dòng',
+          readinessSummary: 'Readiness — tổng hợp', readinessBoard: 'Readiness — tối đa 200 dòng',
+          alertsSummary: 'Alerts — tổng hợp', alertsList: 'Alerts — tối đa 25 cảnh báo' }).map(([key, label]) => {
+          const source = state.optionalSources?.[key]
+          const ok = source?.outcome === 'success'
+          return <p key={key} role={ok ? 'status' : 'alert'}>
+            {label}: {ok ? 'Đã tải' : source?.error || 'Chưa có dữ liệu'}
+            {!ok && source?.hasData ? ' · Đang giữ dữ liệu cũ' : ''}
+            {' · Lần tải thành công: '}{source?.lastSuccessAt || 'Chưa có'}
+            {' · Lần thử: '}{source?.attemptedAt || 'Chưa có'}
+          </p>
+        })}
+      </section>
       {/* Unified 4-Metric Telemetry Strip */}
       <section className="studio-panel grid grid-cols-1 divide-y divide-border/75 sm:grid-cols-2 sm:divide-x xl:grid-cols-4 xl:divide-y-0">
         <div className="p-4">
@@ -90,11 +104,11 @@ export function HealthTokensTab({ state }: { state: AppShellWebStateDto }) {
             <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
               Nguy kịch (Critical)
             </span>
-            <StatusDot tone={hk.critical > 0 ? 'critical' : 'live'} />
+            <StatusDot tone={!state.optionalSources?.healthSummary?.hasData ? 'muted' : hk.critical > 0 ? 'critical' : 'live'} />
           </div>
-          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-foreground">{hk.critical}</div>
+          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-foreground">{state.optionalSources?.healthSummary?.hasData ? hk.critical : 'Chưa có dữ liệu'}</div>
           <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
-            {hk.warning} Warning · {hk.attentionNeeded} cần chú ý
+            {state.optionalSources?.healthSummary?.hasData ? hk.warning : 'Chưa có dữ liệu'} Warning · {state.optionalSources?.healthSummary?.hasData ? hk.attentionNeeded : 'Chưa có dữ liệu'} cần chú ý
           </div>
         </div>
 
@@ -103,11 +117,11 @@ export function HealthTokensTab({ state }: { state: AppShellWebStateDto }) {
             <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
               TKQC Sạch Tín hiệu
             </span>
-            <StatusDot tone="live" />
+            <StatusDot tone={state.optionalSources?.healthSummary?.hasData ? 'live' : 'muted'} />
           </div>
-          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-foreground">{hk.clearSignals}</div>
+          <div className="mt-2 font-mono text-2xl font-semibold tabular-nums text-foreground">{state.optionalSources?.healthSummary?.hasData ? hk.clearSignals : 'Chưa có dữ liệu'}</div>
           <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
-            Tổng {hk.totalActive} TKQC đang theo dõi
+            Tổng {state.optionalSources?.healthSummary?.hasData ? hk.totalActive : 'Chưa có dữ liệu'} TKQC đang theo dõi
           </div>
         </div>
 
@@ -122,7 +136,7 @@ export function HealthTokensTab({ state }: { state: AppShellWebStateDto }) {
             {hk.tokenConfiguredCount}
           </div>
           <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
-            {hk.metaConnectionCount} kết nối · {hk.staleData} dữ liệu cũ
+            {hk.metaConnectionCount} kết nối · {state.optionalSources?.healthSummary?.hasData ? hk.staleData : 'Chưa có dữ liệu'} dữ liệu cũ
           </div>
         </div>
 

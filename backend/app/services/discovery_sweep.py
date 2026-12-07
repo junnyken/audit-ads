@@ -50,7 +50,7 @@ from app.core.enums import (
     EvaluationTrigger,
     MetaEnvironment,
 )
-from app.core.errors import ConflictError
+from app.core.errors import ArchivedEntityError, ConflictError
 from app.core.redaction import redact
 from app.models.alerts import Alert
 from app.models.entities import AdAccount, BusinessManager
@@ -225,6 +225,7 @@ class ConnectionSweepOutcome:
     awaiting_import: list[tuple[str, str | None]] = field(default_factory=list)
     archived_returned: list[str] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
+    skip_reasons: dict[str, str] = field(default_factory=dict)
     pixels_new: list[str] = field(default_factory=list)
     not_returned: list[str] = field(default_factory=list)
     summary_alert: Alert | None = None
@@ -402,6 +403,10 @@ class DiscoverySweepService:
                     automatic=True,
                     extra_metadata={"decision": AutoImportDecision.IMPORTED.value},
                 )
+        except ArchivedEntityError:
+            outcome.conflicts.append(external_id)
+            outcome.skip_reasons[external_id] = "business_manager_archived"
+            return None
         except (ConflictError, IntegrityError):
             # A uniqueness race (another pass, or a person importing the same account at the same
             # moment). This account's SAVEPOINT is gone; every other account carries on.
@@ -552,6 +557,7 @@ class DiscoverySweepService:
                     "counters": counters,
                     "new_accounts": new_accounts[:SUMMARY_MAX_IDS],
                     "archived_returned": outcome.archived_returned[:SUMMARY_MAX_IDS],
+                    "import_skip_reasons": dict(list(outcome.skip_reasons.items())[:SUMMARY_MAX_IDS]),
                     "fingerprint": fingerprint,
                     "recommended_next_step": SUMMARY_NEXT_STEP,
                 }

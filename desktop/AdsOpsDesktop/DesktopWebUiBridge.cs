@@ -713,6 +713,7 @@ public sealed class WebNavBadgesDto
 
 public sealed class AppShellWebStateDto
 {
+    public Dictionary<string, CloudSourceState> OptionalSources { get; set; } = new();
     public string Type { get; set; } = "full_state";
     public string AppVersion { get; set; } = DesktopAppInfo.Version;
     public string ExtVersion { get; set; } = DesktopAppInfo.ExtVersion;

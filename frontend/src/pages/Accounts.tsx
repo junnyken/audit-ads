@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Building2, Calendar, ChevronRight, Columns3, CreditCard, Download, ExternalLink, Eye, Gauge, ListFilter, Pencil, RotateCcw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
 import { prettyMoney } from '../lib/spend'
 import { accountsCsv, collectAccounts } from '../lib/accountsCsv'
+import { groupAccounts } from '../lib/accountGrouping'
 import { api, getToken, query } from '../lib/api'
 import type { AdAccount, Paged, ReferenceRecord } from '../lib/types'
 import AccountFormDrawer from '../components/AccountFormDrawer'
@@ -701,28 +702,9 @@ export default function Accounts() {
     }
   }
 
-  const groupedRows = (() => {
-    if (viewMode === 'all') return null
-    const map = new Map<string, AdAccount[]>()
-    for (const acc of rows) {
-      let keys: string[] = []
-      if (viewMode === 'bm') {
-        keys = [acc.business_manager_name || t('accounts.group.noBm')]
-      } else if (viewMode === 'via') {
-        keys = acc.facebook_identities?.length
-          ? acc.facebook_identities.map((i) => i.label)
-          : [acc.personal_account_reference_label || t('accounts.group.noVia')]
-      } else if (viewMode === 'client') {
-        keys = [acc.client_name?.trim() || t('accounts.group.noClient')]
-      }
-      for (const k of keys) {
-        const list = map.get(k) ?? []
-        list.push(acc)
-        map.set(k, list)
-      }
-    }
-    return Array.from(map.entries())
-  })()
+  const groupedRows = groupAccounts(rows, viewMode, {
+    bm: t('accounts.group.noBm'), via: t('accounts.group.noVia'), client: t('accounts.group.noClient'),
+  })
 
   return (
     <div className="space-y-4">
@@ -1242,6 +1224,7 @@ export default function Accounts() {
             </div>
           </div>
 
+          {viewMode !== 'all' && <p className="text-xs text-ink-muted">{t('accounts.group.pageScope')}</p>}
           <Card>
             <Table cards aria-label={t('accounts.title')}>
               <TableHeader>
@@ -1252,10 +1235,10 @@ export default function Accounts() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(groupedRows ?? [['', rows] as [string, AdAccount[]]]).map(([groupTitle, groupItems]) => (
-                  <Fragment key={groupTitle || 'all'}>
+                {(groupedRows ?? [['', rows, 'all'] as [string, AdAccount[], string]]).map(([groupTitle, groupItems, groupId]) => (
+                  <Fragment key={groupId}>
                     {viewMode !== 'all' && (
-                      <TableRow key={`group-${groupTitle}`} className="bg-surface-muted hover:bg-surface-muted">
+                      <TableRow key={`group-${groupId}`} className="bg-surface-muted hover:bg-surface-muted">
                         <TableCell colSpan={shown.length + 2} className="py-2 font-semibold text-ink">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span>{groupTitle}</span>

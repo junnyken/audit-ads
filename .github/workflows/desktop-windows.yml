@@ -60,6 +60,10 @@ jobs:
         run: node --test src/test/desktop.groupBackupContrast.test.mjs
       - name: Portable desktop contracts (no GUI login or provider sends)
         run: |
+          dotnet run --project desktop/tests/CloudFetchContracts/CloudFetchContracts.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw 'CloudFetchContracts failed' }
+          dotnet run --project desktop/tests/RegistryPaginationContracts/RegistryPaginationContracts.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw 'RegistryPaginationContracts failed' }
           dotnet run --project desktop/tests/AuthContracts/AuthContracts.csproj --configuration Release
           if ($LASTEXITCODE -ne 0) { throw 'AuthContracts failed' }
           dotnet run --project desktop/tests/GroupsContracts/GroupsContracts.csproj --configuration Release

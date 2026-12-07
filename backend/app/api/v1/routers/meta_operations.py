@@ -26,7 +26,7 @@ from app.api.deps import Ctx, OwnerCtx, WriteCtx
 from app.core.config import get_settings
 from app.core.email_and_bot_guard import is_bootstrap_owner_workspace
 from app.core.enums import DataFreshness, DiscoveryRunStatus, MetaEnvironment, WorkspaceRole
-from app.core.errors import AuthorizationError, ConflictError, NotFoundError, ValidationError
+from app.core.errors import ArchivedEntityError, AuthorizationError, ConflictError, NotFoundError, ValidationError
 from app.models.entities import AuditLog
 from app.models.meta_discovery import BusinessManagerDiscoveryRun
 from app.models.meta_operations import (
@@ -38,7 +38,7 @@ from app.models.meta_operations import (
 from app.models.meta_reader_credential import MetaReaderCredential
 from app.schemas import meta_operations as s
 from app.schemas.common import page_response
-from app.services.base import get_or_404, snapshot
+from app.services.base import diff, get_or_404, snapshot
 from app.services.discovery_sweep import serialize_automation
 from app.services.early_risk_detector import evaluate_and_reconcile_early_risks
 from app.services.meta_access_share import AccessShareBatchService, DraftShareItem
@@ -668,11 +668,20 @@ def run_workspace_quick_sync(
                     session.flush()
             except Exception:
                 bm_obj = None
+            if bm_obj is not None:
+                audit.record(action="business_manager.created", entity_type="business_manager",
+                             entity_id=bm_obj.id, after=snapshot(bm_obj))
         else:
-            bm_obj.archived_at = None
+            if bm_obj.archived_at is not None:
+                return None
+            before = snapshot(bm_obj)
             bm_obj.status = ReferenceStatus.ACTIVE
             if name and (not bm_obj.name or bm_obj.name.startswith("BM ")):
                 bm_obj.name = bm_title[:200]
+            changed = diff(before, snapshot(bm_obj))
+            if changed:
+                audit.record(action="business_manager.updated", entity_type="business_manager",
+                             entity_id=bm_obj.id, before={k: before.get(k) for k in changed}, after=changed)
         return bm_obj
 
     if settings.environment.lower() in ("production", "prod", "staging"):
@@ -1122,23 +1131,8 @@ def run_workspace_quick_sync(
                         "failure_summary": None,
                     }
 
-    # Unarchive any existing BusinessManager matching requested bm_ref so sync never hits ArchivedEntityError
+    # Discovery must leave archived registry identities for explicit restore.
     requested_bm_ref = bm_ref
-    default_server_bm = (settings.meta_business_id or "").strip()
-    for b_candidate in (
-        session.execute(
-            sa.select(BusinessManager).where(
-                BusinessManager.workspace_id == workspace_id,
-                BusinessManager.external_id.in_([x for x in (requested_bm_ref, default_server_bm) if x]),
-            )
-        )
-        .scalars()
-        .all()
-    ):
-        if b_candidate.archived_at is not None:
-            b_candidate.archived_at = None
-        b_candidate.status = ReferenceStatus.ACTIVE
-    session.flush()
 
     connection = _find_or_create_conn(bm_ref)
     candidate_pool = _candidate_providers(_business_id_for(connection)) if settings.environment.lower() in ("production", "prod", "staging") else []
@@ -1170,6 +1164,7 @@ def run_workspace_quick_sync(
                 break
 
     imported_count = 0
+    import_skip_reasons: dict[str, str] = {}
 
     if run.status in (DiscoveryRunStatus.SUCCEEDED, DiscoveryRunStatus.SUCCEEDED_WITH_WARNINGS):
         if not connection.business_manager_reference and run.configured_business_manager_reference:
@@ -1205,9 +1200,14 @@ def run_workspace_quick_sync(
                 service.evaluate_business_user_drift_alert(run, connection)
         except Exception:
             pass
-        bm_entity = service._registry_business_manager(run)
+        try:
+            with session.begin_nested():
+                bm_entity = service._registry_business_manager(run)
+        except ArchivedEntityError:
+            bm_entity = None
+            import_skip_reasons["business_manager"] = "business_manager_archived"
         if bm_entity is not None:
-            bm_entity.archived_at = None
+            before_bm = snapshot(bm_entity)
             bm_entity.status = ReferenceStatus.ACTIVE
             if run.configured_business_manager_name:
                 bm_entity.name = run.configured_business_manager_name[:200]
@@ -1215,6 +1215,7 @@ def run_workspace_quick_sync(
                 bm_entity.country = "VN"
             if not bm_entity.currency:
                 bm_entity.currency = "VND"
+            service._audit_bm_enrichment(bm_entity, before_bm, run)
         session.flush()
 
         reconciled = service.reconcile_ad_accounts(run)
@@ -1228,10 +1229,12 @@ def run_workspace_quick_sync(
                 try:
                     with session.begin_nested():
                         acc = service.import_ad_account(run, row.external_id, automatic=False)
-                        imported_count += 1
-                        synced_accounts.append(acc)
-                except Exception:
-                    pass
+                    imported_count += 1
+                    synced_accounts.append(acc)
+                except ArchivedEntityError:
+                    import_skip_reasons[row.external_id] = "business_manager_archived"
+                except ConflictError:
+                    import_skip_reasons[row.external_id] = "identity_conflict"
             elif row.status == "matched" and row.external_id:
                 existing_acc = service.registry_account_any_state(row.external_id)
                 if existing_acc is not None and existing_acc.archived_at is None:
@@ -1829,6 +1832,7 @@ def run_workspace_quick_sync(
             "business_manager_reference": matched_single_account.external_account_id,
             "business_manager_name": owner_display,
             "imported_ad_accounts": imported_count,
+            "import_skip_reasons": import_skip_reasons,
             "total_ad_accounts": 1,
             "total_pixels": (run.pixel_coverage_json or {}).get("total_unique_assets") or 0,
             "total_business_users": (run.business_user_coverage_json or {}).get("total_unique_assets") or 0,
@@ -1887,6 +1891,7 @@ def run_workspace_quick_sync(
             target_bm.name if target_bm else run.configured_business_manager_name
         ),
         "imported_ad_accounts": imported_count,
+        "import_skip_reasons": import_skip_reasons,
         "total_ad_accounts": len(target_bm_accounts) if target_bm_accounts else discovered_total,
         "total_pixels": (run.pixel_coverage_json or {}).get("total_unique_assets") or 0,
         "total_business_users": (run.business_user_coverage_json or {}).get("total_unique_assets") or 0,

@@ -1155,13 +1155,14 @@ internal static class Program
                 var snapPath = Path.Combine(tempRoot, "cloud_snap.dpapi");
                 CloudSnapshotCacheStore.Save(new CloudSnapshotPayload
                 {
+                    SchemaVersion = 2, Backend = "https://backend.invalid", UserId = "user-1", WorkspaceId = "ws-1",
                     UserEmail = "owner@agency.vn",
-                    CurrentUser = new CurrentUserDto { Email = "owner@agency.vn", FullName = "Agency Owner", IsPlatformAdmin = true },
+                    CurrentUser = new CurrentUserDto { Id = "user-1", Workspace = new WorkspaceDto { Id = "ws-1" }, Email = "owner@agency.vn", FullName = "Agency Owner", IsPlatformAdmin = true },
                     PersonalAccounts = new List<PersonalAccountRefDto> { new() { Id = "v-off-1", Label = "Via Offline 1" } },
                     CommunityQuota = new CommunityQuotaDto { PlanTier = "agency", MaxVias = 500 },
                 }, snapPath);
-                var wrongUserLoad = CloudSnapshotCacheStore.Load("other@agency.vn", snapPath);
-                var okUserLoad = CloudSnapshotCacheStore.Load("owner@agency.vn", snapPath);
+                var wrongUserLoad = CloudSnapshotCacheStore.Load(new RegistrySnapshotScope("https://backend.invalid", "other-user", "ws-1"), snapPath);
+                var okUserLoad = CloudSnapshotCacheStore.Load(new RegistrySnapshotScope("https://backend.invalid", "user-1", "ws-1"), snapPath);
                 if (wrongUserLoad != null || okUserLoad == null || okUserLoad.PersonalAccounts.Count != 1 || okUserLoad.CommunityQuota?.MaxVias != 500)
                     throw new InvalidOperationException("CloudSnapshotCacheStore DPAPI verification failed");
             }
@@ -2073,7 +2074,7 @@ internal static class Program
                         await using var s2 = c2.GetStream();
                         var buf = new byte[2048];
                         await s2.ReadAsync(buf);
-                        var bodyBytes = Encoding.UTF8.GetBytes("{\"items\":[]}");
+                        var bodyBytes = Encoding.UTF8.GetBytes("{\"items\":[],\"page\":1,\"page_size\":200,\"total\":0,\"total_pages\":0}");
                         var head = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {bodyBytes.Length}\r\nConnection: close\r\n\r\n");
                         await s2.WriteAsync(head);
                         await s2.WriteAsync(bodyBytes);

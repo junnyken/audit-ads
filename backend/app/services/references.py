@@ -9,16 +9,41 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ConflictError
 from app.services.audit import AuditLogService
 from app.services.base import apply_sort, diff, get_or_404, paginate, require_active, snapshot
+
+
+@contextmanager
+def identity_write(session: Session, model: type):
+    """Translate only this model's named unique constraints, outside audit writes."""
+    # begin_nested() autoflushes pending work before opening its SAVEPOINT.
+    # Failures there do not belong to this identity write.
+    savepoint = session.begin_nested()
+    try:
+        with savepoint:
+            yield
+    except IntegrityError as exc:
+        name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        if not name:
+            raise
+        for constraint in model.__table__.constraints:
+            if isinstance(constraint, sa.UniqueConstraint) and constraint.name == name:
+                fields = [c.name for c in constraint.columns if c.name != "workspace_id"]
+                raise ConflictError(
+                    "This identity is already used in this workspace.",
+                    details={"fields": fields},
+                ) from exc
+        raise
 
 
 @dataclass(frozen=True)
@@ -82,29 +107,19 @@ class ReferenceService:
                 stmt = stmt.where(getattr(model, field) == value)
             if exclude_id:
                 stmt = stmt.where(model.id != exclude_id)
-            existing_rows = self.session.execute(stmt).scalars().all()
-            for existing in existing_rows:
-                if getattr(existing, "archived_at", None) is None:
-                    raise ConflictError(
-                        f"Another {self.spec.label.lower()} in this workspace already uses "
-                        f"{', '.join(combination)}.",
-                        details={"fields": list(combination)},
-                    )
-                # Free unique identifier on archived row so re-creating after delete succeeds
-                last_field = combination[-1]
-                col = model.__table__.columns.get(last_field)
-                if col is not None and col.nullable:
-                    setattr(existing, last_field, None)
-                else:
-                    old_v = str(getattr(existing, last_field, "") or "")
-                    setattr(existing, last_field, f"{old_v}__del_{str(existing.id)[:6]}"[:120])
-                self.session.flush()
+            if self.session.execute(stmt).scalars().first() is not None:
+                raise ConflictError(
+                    f"Another {self.spec.label.lower()} in this workspace already uses "
+                    f"{', '.join(combination)}.",
+                    details={"fields": list(combination)},
+                )
 
     def create(self, payload: dict[str, Any]) -> Any:
         self._assert_unique(payload)
         instance = self.spec.model(workspace_id=self.workspace_id, **payload)
-        self.session.add(instance)
-        self.session.flush()
+        with identity_write(self.session, self.spec.model):
+            self.session.add(instance)
+            self.session.flush()
         self.audit.record(
             action=f"{self.spec.entity_type}.created",
             entity_type=self.spec.entity_type,
@@ -118,9 +133,10 @@ class ReferenceService:
         merged = {**{k: getattr(instance, k, None) for combo in self.spec.unique_fields for k in combo}, **payload}
         self._assert_unique(merged, exclude_id=instance.id)
         before = snapshot(instance)
-        for key, value in payload.items():
-            setattr(instance, key, value)
-        self.session.flush()
+        with identity_write(self.session, self.spec.model):
+            for key, value in payload.items():
+                setattr(instance, key, value)
+            self.session.flush()
         after = snapshot(instance)
         changed = diff(before, after)
         if changed:

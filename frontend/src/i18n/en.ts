@@ -1919,6 +1919,7 @@ export const en = {
   'accounts.group.noBm': 'No Business Manager linked',
   'accounts.group.noVia': 'No VIA linked',
   'accounts.group.noClient': 'No client assigned',
+  'accounts.group.pageScope': 'Groups and group counts apply to the current page only.',
   'accounts.group.summary': '{total} accounts ({active} active · {blocked} restricted/disabled)',
   'accounts.exportCsv': 'Export CSV / Excel',
   'accounts.orphanBanner': '{count} ad accounts have no linked VIA (Facebook account).',

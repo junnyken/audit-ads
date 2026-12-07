@@ -27,6 +27,7 @@ public sealed class AdsOpsApiClient : IDisposable
     };
     private string _baseUrl = DesktopConfig.DefaultBackendUrl;
     private string _token = "";
+    private long _registryGeneration;
     internal Action<string>? SessionStatusChanged { get; set; }
     private string _installationId = "";
     private Func<Task<string?>>? _onUnauthorizedRefresh;
@@ -51,13 +52,13 @@ public sealed class AdsOpsApiClient : IDisposable
         HttpMethod method,
         string relativePath,
         object? body,
-        CancellationToken ct)
+        CancellationToken ct, RegistryContext? context = null)
     {
         for (int attempt = 0; ; attempt++)
         {
             try
             {
-                using var req = BuildRequest(method, relativePath, body);
+                using var req = BuildRequest(method, relativePath, body, context);
                 return await _http.SendAsync(req, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (attempt == 0 &&
@@ -76,27 +77,39 @@ public sealed class AdsOpsApiClient : IDisposable
         Func<Task<string?>>? onUnauthorizedRefresh = null,
         string? installationId = null)
     {
-        _baseUrl = (baseUrl ?? DesktopConfig.DefaultBackendUrl).Trim().TrimEnd('/');
+        var normalizedBackend = (baseUrl ?? DesktopConfig.DefaultBackendUrl).Trim().TrimEnd('/');
+        if (_baseUrl != normalizedBackend || _token != (accessToken ?? "") ||
+            (!string.IsNullOrWhiteSpace(installationId) && _installationId != installationId.Trim()))
+            Interlocked.Increment(ref _registryGeneration);
+        _baseUrl = normalizedBackend;
         _token = accessToken ?? "";
         if (onUnauthorizedRefresh != null) _onUnauthorizedRefresh = onUnauthorizedRefresh;
         if (!string.IsNullOrWhiteSpace(installationId)) _installationId = installationId.Trim();
     }
 
+    internal sealed record RegistryContext(string Backend, string Token, string Installation, long Generation);
+    internal RegistryContext CaptureRegistryContext() => new(_baseUrl, _token, _installationId, Volatile.Read(ref _registryGeneration));
+    internal bool IsRegistryContextCurrent(RegistryContext context) =>
+        context.Generation == Volatile.Read(ref _registryGeneration) &&
+        context.Backend == _baseUrl && context.Token == _token && context.Installation == _installationId;
+
     public bool HasToken => !string.IsNullOrWhiteSpace(_token);
     public string BaseUrl => _baseUrl;
 
-    private HttpRequestMessage BuildRequest(HttpMethod method, string relativePath, object? body = null)
+    private HttpRequestMessage BuildRequest(HttpMethod method, string relativePath, object? body = null, RegistryContext? context = null)
     {
-        var req = new HttpRequestMessage(method, _baseUrl + relativePath);
+        if (context != null && !IsRegistryContextCurrent(context))
+            throw new OperationCanceledException("Registry context changed; cycle discarded.");
+        var req = new HttpRequestMessage(method, (context?.Backend ?? _baseUrl) + relativePath);
         req.Headers.TryAddWithoutValidation("X-AdsOps-Client", $"desktop/{DesktopAppInfo.Version}");
         req.Headers.TryAddWithoutValidation("X-AdsOps-Source", "desktop");
-        if (!string.IsNullOrWhiteSpace(_installationId))
+        if (!string.IsNullOrWhiteSpace(context?.Installation ?? _installationId))
         {
-            req.Headers.TryAddWithoutValidation("X-AdsOps-Installation", _installationId);
+            req.Headers.TryAddWithoutValidation("X-AdsOps-Installation", context?.Installation ?? _installationId);
         }
-        if (!string.IsNullOrWhiteSpace(_token))
+        if (!string.IsNullOrWhiteSpace(context?.Token ?? _token))
         {
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", context?.Token ?? _token);
         }
         if (body != null)
         {
@@ -106,9 +119,9 @@ public sealed class AdsOpsApiClient : IDisposable
         return req;
     }
 
-    private async Task<HttpResponseMessage> SendObservingSessionAsync(HttpMethod method, string path, object? body, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendObservingSessionAsync(HttpMethod method, string path, object? body, CancellationToken ct, RegistryContext? context = null)
     {
-        try { return await SendWithTransientRetryAsync(method, path, body, ct).ConfigureAwait(false); }
+        try { return await SendWithTransientRetryAsync(method, path, body, ct, context).ConfigureAwait(false); }
         catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
         {
             if (path != "/api/v1/auth/login") SessionStatusChanged?.Invoke("offline");
@@ -133,10 +146,10 @@ public sealed class AdsOpsApiClient : IDisposable
             : new InvalidOperationException($"API {status} ({path}): {detail}");
     }
 
-    private async Task<T> SendJsonAsync<T>(HttpMethod method, string relativePath, object? body = null, CancellationToken ct = default)
+    private async Task<T> SendJsonAsync<T>(HttpMethod method, string relativePath, object? body = null, CancellationToken ct = default, RegistryContext? context = null)
     {
         var sentToken = _token;
-        using var resp = await SendObservingSessionAsync(method, relativePath, body, ct).ConfigureAwait(false);
+        using var resp = await SendObservingSessionAsync(method, relativePath, body, ct, context).ConfigureAwait(false);
         var raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
         if (resp.StatusCode == HttpStatusCode.Unauthorized &&
@@ -152,6 +165,7 @@ public sealed class AdsOpsApiClient : IDisposable
                     refreshedToken = await _onUnauthorizedRefresh().ConfigureAwait(false);
                     if (!string.IsNullOrWhiteSpace(refreshedToken))
                     {
+                        if (_token != refreshedToken.Trim()) Interlocked.Increment(ref _registryGeneration);
                         _token = refreshedToken.Trim();
                     }
                 }
@@ -167,7 +181,7 @@ public sealed class AdsOpsApiClient : IDisposable
 
             if (!string.IsNullOrWhiteSpace(refreshedToken))
             {
-                using var retryResp = await SendObservingSessionAsync(method, relativePath, body, ct).ConfigureAwait(false);
+                using var retryResp = await SendObservingSessionAsync(method, relativePath, body, ct, context).ConfigureAwait(false);
                 var retryRaw = await retryResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 if (!retryResp.IsSuccessStatusCode)
                 {
@@ -265,8 +279,16 @@ public sealed class AdsOpsApiClient : IDisposable
     public Task<CurrentUserDto> GetCurrentUserAsync(CancellationToken ct = default) =>
         SendJsonAsync<CurrentUserDto>(HttpMethod.Get, "/api/v1/auth/me", null, ct);
 
-    public Task<PagedPersonalAccountsDto> ListPersonalAccountsAsync(CancellationToken ct = default) =>
-        SendJsonAsync<PagedPersonalAccountsDto>(HttpMethod.Get, "/api/v1/personal-account-references?page=1&page_size=200", null, ct);
+    public async Task<PagedPersonalAccountsDto> ListPersonalAccountsAsync(CancellationToken ct = default)
+    {
+        var context = CaptureRegistryContext();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(35));
+        return await RegistryPagination.CollectAsync<PersonalAccountRefDto, PagedPersonalAccountsDto>(
+            (page, token) => SendJsonAsync<PagedPersonalAccountsDto>(HttpMethod.Get,
+                $"/api/v1/personal-account-references?page={page}&page_size=200", null, token, context),
+            item => item.Id, () => IsRegistryContextCurrent(context), timeout.Token).ConfigureAwait(false);
+    }
 
     public Task<PersonalAccountRefDto> CreatePersonalAccountAsync(PersonalAccountUpsertRequestDto payload, CancellationToken ct = default) =>
         SendJsonAsync<PersonalAccountRefDto>(HttpMethod.Post, "/api/v1/personal-account-references", payload, ct);
@@ -277,11 +299,27 @@ public sealed class AdsOpsApiClient : IDisposable
     public Task<PersonalAccountRefDto> ArchivePersonalAccountAsync(string id, CancellationToken ct = default) =>
         SendJsonAsync<PersonalAccountRefDto>(HttpMethod.Post, $"/api/v1/personal-account-references/{Uri.EscapeDataString(id)}/archive", new { }, ct);
 
-    public Task<PagedBusinessManagersDto> ListBusinessManagersAsync(CancellationToken ct = default) =>
-        SendJsonAsync<PagedBusinessManagersDto>(HttpMethod.Get, "/api/v1/business-managers?page=1&page_size=200", null, ct);
+    public async Task<PagedBusinessManagersDto> ListBusinessManagersAsync(CancellationToken ct = default)
+    {
+        var context = CaptureRegistryContext();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(35));
+        return await RegistryPagination.CollectAsync<BusinessManagerItemDto, PagedBusinessManagersDto>(
+            (page, token) => SendJsonAsync<PagedBusinessManagersDto>(HttpMethod.Get,
+                $"/api/v1/business-managers?page={page}&page_size=200", null, token, context),
+            item => item.Id, () => IsRegistryContextCurrent(context), timeout.Token).ConfigureAwait(false);
+    }
 
-    public Task<PagedAdAccountsDto> ListAdAccountsAsync(CancellationToken ct = default) =>
-        SendJsonAsync<PagedAdAccountsDto>(HttpMethod.Get, "/api/v1/ad-accounts?page=1&page_size=200", null, ct);
+    public async Task<PagedAdAccountsDto> ListAdAccountsAsync(CancellationToken ct = default)
+    {
+        var context = CaptureRegistryContext();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(35));
+        return await RegistryPagination.CollectAsync<AdAccountItemDto, PagedAdAccountsDto>(
+            (page, token) => SendJsonAsync<PagedAdAccountsDto>(HttpMethod.Get,
+                $"/api/v1/ad-accounts?page={page}&page_size=200", null, token, context),
+            item => item.Id, () => IsRegistryContextCurrent(context), timeout.Token).ConfigureAwait(false);
+    }
 
     public Task<FacebookPagesSummaryDto> GetPagesSummaryAsync(CancellationToken ct = default) =>
         SendJsonAsync<FacebookPagesSummaryDto>(HttpMethod.Get, "/api/v1/facebook-pages/summary", null, ct);

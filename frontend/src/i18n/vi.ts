@@ -1934,6 +1934,7 @@ export const vi = {
   'accounts.group.noBm': 'Chưa gắn Business Manager',
   'accounts.group.noVia': 'Chưa có VIA nào cầm',
   'accounts.group.noClient': 'Chưa gắn khách hàng',
+  'accounts.group.pageScope': 'Nhóm và số lượng trong nhóm chỉ tính trên trang hiện tại.',
   'accounts.group.summary': '{total} tài khoản ({active} hoạt động · {blocked} hạn chế/khóa)',
   'accounts.exportCsv': 'Xuất CSV / Excel',
   'accounts.orphanBanner': 'Có {count} tài khoản quảng cáo chưa có VIA (Tài khoản Facebook) nào cầm.',

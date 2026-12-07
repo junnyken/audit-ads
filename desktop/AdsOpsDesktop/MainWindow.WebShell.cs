@@ -730,6 +730,7 @@ internal sealed partial class MainWindow
         return new AppShellWebStateDto
         {
             Type = "full_state",
+            OptionalSources = new(_optionalSources),
             AppVersion = DesktopAppInfo.Version,
             ExtVersion = DesktopAppInfo.ExtVersion,
             ActiveView = ViewToKey(_activeView),
@@ -890,7 +891,7 @@ internal sealed partial class MainWindow
                 Warning = _healthSummary?.Warning ?? 0,
                 AttentionNeeded = _healthSummary?.AttentionNeeded ?? 0,
                 ClearSignals = _healthSummary?.ClearSignals ?? 0,
-                TotalActive = _healthSummary?.TotalActive ?? _accountHealthRows.Count,
+                TotalActive = _healthSummary?.TotalActive ?? 0, // Unknown is carried by OptionalSources; never infer totals from a capped list.
                 StaleData = _healthSummary?.StaleData ?? 0,
                 TokenConfiguredCount = _metaConnections.Count(c => c.TokenConfigured),
                 MetaConnectionCount = _metaConnections.Count,
@@ -1119,6 +1120,7 @@ internal sealed partial class MainWindow
 
     private void ClearCloudIdentityDisplay()
     {
+        _optionalSources.Clear();
         _currentUser = null;
         _vias.Clear();
         _bms.Clear();

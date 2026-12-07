@@ -1153,11 +1153,7 @@ public sealed class PersonalAccountRefDto
     [JsonPropertyName("created_at")] public string? CreatedAt { get; set; }
 }
 
-public sealed class PagedPersonalAccountsDto
-{
-    [JsonPropertyName("items")] public List<PersonalAccountRefDto> Items { get; set; } = new();
-    [JsonPropertyName("total")] public int Total { get; set; }
-}
+public sealed class PagedPersonalAccountsDto : RegistryPage<PersonalAccountRefDto> { }
 
 public sealed class PersonalAccountUpsertRequestDto
 {
@@ -1179,11 +1175,7 @@ public sealed class BusinessManagerItemDto
     [JsonPropertyName("status")] public string Status { get; set; } = "unknown";
 }
 
-public sealed class PagedBusinessManagersDto
-{
-    [JsonPropertyName("items")] public List<BusinessManagerItemDto> Items { get; set; } = new();
-    [JsonPropertyName("total")] public int Total { get; set; }
-}
+public sealed class PagedBusinessManagersDto : RegistryPage<BusinessManagerItemDto> { }
 
 public sealed class AdAccountBillingMetaDto
 {
@@ -1245,11 +1237,7 @@ public sealed class AdAccountItemDto
     [JsonPropertyName("facebook_identities")] public List<AdAccountIdentityLinkDto> FacebookIdentities { get; set; } = new();
 }
 
-public sealed class PagedAdAccountsDto
-{
-    [JsonPropertyName("items")] public List<AdAccountItemDto> Items { get; set; } = new();
-    [JsonPropertyName("total")] public int Total { get; set; }
-}
+public sealed class PagedAdAccountsDto : RegistryPage<AdAccountItemDto> { }
 
 public sealed class BundledExtensionAccountDto
 {
@@ -3728,6 +3716,10 @@ public sealed class CommunityQuotaDto
 
 public sealed class CloudSnapshotPayload
 {
+    [JsonPropertyName("schema_version")] public int SchemaVersion { get; set; }
+    [JsonPropertyName("backend")] public string Backend { get; set; } = "";
+    [JsonPropertyName("user_id")] public string UserId { get; set; } = "";
+    [JsonPropertyName("workspace_id")] public string WorkspaceId { get; set; } = "";
     [JsonPropertyName("user_email")] public string UserEmail { get; set; } = "";
     [JsonPropertyName("saved_at_utc")] public string SavedAtUtc { get; set; } = DateTime.UtcNow.ToString("O");
     [JsonPropertyName("current_user")] public CurrentUserDto? CurrentUser { get; set; }
@@ -3753,10 +3745,17 @@ public static class CloudSnapshotCacheStore
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var plainBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
         var encBytes = WindowsDpapi.Protect(plainBytes);
-        File.WriteAllBytes(path, encBytes);
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            { stream.Write(encBytes); stream.Flush(true); }
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    public static CloudSnapshotPayload? Load(string? expectedUserEmail = null, string? customPath = null)
+    internal static CloudSnapshotPayload? Load(RegistrySnapshotScope? scope, string? customPath = null)
     {
         var path = customPath ?? DefaultCachePath;
         try
@@ -3767,12 +3766,9 @@ public static class CloudSnapshotCacheStore
             var plainBytes = WindowsDpapi.Unprotect(encBytes);
             var payload = JsonSerializer.Deserialize<CloudSnapshotPayload>(Encoding.UTF8.GetString(plainBytes));
             if (payload == null) return null;
-            if (!string.IsNullOrWhiteSpace(expectedUserEmail) &&
-                !string.IsNullOrWhiteSpace(payload.UserEmail) &&
-                !string.Equals(payload.UserEmail.Trim(), expectedUserEmail.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
+            if (scope == null || !scope.Accepts(payload.SchemaVersion, payload.Backend, payload.UserId,
+                payload.WorkspaceId, payload.CurrentUser?.Id, payload.CurrentUser?.Workspace?.Id))
                 return null;
-            }
             return payload;
         }
         catch

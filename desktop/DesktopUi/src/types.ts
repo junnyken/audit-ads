@@ -615,7 +615,16 @@ export interface WebSettingsDto {
   activeDesktopDevices?: number
 }
 
+export interface CloudSourceState {
+  outcome: 'unknown' | 'success' | 'error' | 'expired' | 'forbidden'
+  attemptedAt: string
+  lastSuccessAt: string
+  error: string
+  hasData: boolean
+}
+
 export interface AppShellWebStateDto {
+  optionalSources?: Record<string, CloudSourceState>
   type: 'full_state'
   appVersion: string
   extVersion: string

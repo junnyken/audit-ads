@@ -92,6 +92,7 @@ internal sealed partial class MainWindow : Window
     private List<AlertItemDto> _alerts = new();
     private AutomationCronStatusDto? _cronStatus;
     private List<MetaConnectionDto> _metaConnections = new();
+    private readonly Dictionary<string, CloudSourceState> _optionalSources = new();
     private HealthSummaryDto? _healthSummary;
     private List<AccountHealthRowDto> _accountHealthRows = new();
     private List<CampaignDraftDto> _campaignDrafts = new();
@@ -117,6 +118,10 @@ internal sealed partial class MainWindow : Window
     private List<AntidetectProbeResult> _engineProbes = new();
     private string _recommendedFastestEngine = "chrome_native";
     private WorkstationMemorySnapshot? _workstationMem;
+    private bool _registrySyncRunning;
+    private string _registryDisplayEmail = "";
+    private RegistrySnapshotScope? _registryDisplayScope;
+    private AdsOpsApiClient.RegistryContext? _registryDisplayContext;
     private bool _isOfflineSnapshotMode;
     private bool _isAuthExpired;
     private readonly AuthSessionState _authSession = new();
@@ -772,14 +777,7 @@ internal sealed partial class MainWindow : Window
 
         if (!string.IsNullOrWhiteSpace(_config.GetJwt()))
         {
-            var cached = CloudSnapshotCacheStore.Load(_config.UserEmail);
-            if (cached != null)
-            {
-                HydrateFromOfflineSnapshot(cached);
-                try { ProvisionAllViaExtensions(silent: true); } catch { }
-                RenderCurrentView();
-            }
-            await SyncCloudAsync(silent: cached != null);
+            await SyncCloudAsync(silent: false);
             try { ProvisionAllViaExtensions(silent: true); } catch { }
         }
         else
@@ -805,15 +803,14 @@ internal sealed partial class MainWindow : Window
         _bms = snap.BusinessManagers ?? new();
         _adAccounts = snap.AdAccounts ?? new();
         _pagesSummary = snap.PagesSummary;
-        _healthSummary = snap.HealthSummary;
+        // Legacy snapshots have no per-source observation time: never hydrate as healthy.
+        _healthSummary = null;
+        _optionalSources.Clear();
         _communityQuota = snap.CommunityQuota;
         _playbooks = snap.Playbooks != null && snap.Playbooks.Count > 0
             ? snap.Playbooks
             : AutomationPlaybookDto.GetDefaultBuiltinPlaybooks();
-        if (snap.PersonalAccounts != null && snap.PersonalAccounts.Count > 0)
-        {
-            RebuildViaWorkspaceList(snap.PersonalAccounts);
-        }
+        RebuildViaWorkspaceList(snap.PersonalAccounts ?? new());
         ApplySavedPageHolderOverrides();
         _hasLoadedOnce = true;
         _isOfflineSnapshotMode = true;
@@ -1548,18 +1545,32 @@ internal sealed partial class MainWindow : Window
         UpdatedAt = res.UpdatedAtUtc,
     };
 
-    public async Task SyncCloudAsync(bool silent = false)
+    public async Task SyncCloudAsync(bool silent = false, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(_config.GetJwt()))
         {
+            ClearCloudIdentityDisplay();
+            _registryDisplayScope = null;
             RefreshHeaderAndSidebar();
             RenderCurrentView();
             return;
         }
 
-        if (_isBusy && silent) return;
+        if (_registrySyncRunning || (_isBusy && silent)) return;
 
+        _registrySyncRunning = true;
         SetBusy(true);
+        var registryContext = _api.CaptureRegistryContext();
+        var identityToken = _config.GetJwt();
+        var identityBackend = _config.BackendBaseUrl;
+        var identityEmail = _config.UserEmail;
+        RegistrySnapshotScope? verifiedScope = null;
+        bool ContextValid() => _api.IsRegistryContextCurrent(registryContext) &&
+            registryContext.Token == identityToken && registryContext.Backend == identityBackend.Trim().TrimEnd('/') &&
+            identityToken == _config.GetJwt() && identityBackend == _config.BackendBaseUrl && identityEmail == _config.UserEmail;
+        if (!ContextValid() || (_registryDisplayContext != null &&
+            (!_api.IsRegistryContextCurrent(_registryDisplayContext) || _registryDisplayEmail != identityEmail)))
+        { ClearCloudIdentityDisplay(); _registryDisplayScope = null; _hasLoadedOnce = false; }
         try
         {
             using var syncGate = new SemaphoreSlim(6, 6);
@@ -1577,6 +1588,7 @@ internal sealed partial class MainWindow : Window
                 }
             }
 
+            int deferredOptionalFailed = 0;
             async Task<T> TryFetchGatedAsync<T>(Func<Task<T>> call, T fallback, string label)
             {
                 await syncGate.WaitAsync().ConfigureAwait(false);
@@ -1590,6 +1602,7 @@ internal sealed partial class MainWindow : Window
                 }
                 catch (Exception ex)
                 {
+                    Interlocked.Exchange(ref deferredOptionalFailed, 1);
                     if (!silent)
                     {
                         AppendLog($"Bỏ qua {label} (tùy chọn): {ex.Message}");
@@ -1602,36 +1615,49 @@ internal sealed partial class MainWindow : Window
                 }
             }
 
-            var identityToken = _config.GetJwt();
-            var identityBackend = _config.BackendBaseUrl;
-            var identityEmail = _config.UserEmail;
-            var identity = await RunGatedAsync(() => _api.GetCurrentUserAsync());
-            if (identityToken != _config.GetJwt() || identityBackend != _config.BackendBaseUrl || identityEmail != _config.UserEmail ||
+            var identity = await RunGatedAsync(() => _api.GetCurrentUserAsync(ct));
+            if (_currentUser != null && (_currentUser.Id != identity.Id || _currentUser.Workspace?.Id != identity.Workspace?.Id))
+            { ClearCloudIdentityDisplay(); _registryDisplayScope = null; }
+            if (!ContextValid() ||
                 !_authSession.Verify(identityToken, identityBackend, identityEmail, identity.Id, identity.Email, identity.Workspace?.Id ?? ""))
                 throw new InvalidOperationException("Không thể xác minh đúng người dùng và workspace của phiên hiện tại.");
-            if (_currentUser != null && (_currentUser.Id != identity.Id || _currentUser.Workspace?.Id != identity.Workspace?.Id))
-                ClearCloudIdentityDisplay();
+            verifiedScope = new RegistrySnapshotScope(registryContext.Backend, identity.Id, identity.Workspace!.Id);
+            if (_registryDisplayScope != verifiedScope)
+            { ClearCloudIdentityDisplay(); _hasLoadedOnce = false; }
+            _registryDisplayScope = verifiedScope;
+            _registryDisplayContext = registryContext;
+            _registryDisplayEmail = identityEmail;
             _currentUser = identity;
-            var accountsTask = RunGatedAsync(() => _api.ListPersonalAccountsAsync());
-            var bmsTask = RunGatedAsync(() => _api.ListBusinessManagersAsync());
-            var adAccsTask = RunGatedAsync(() => _api.ListAdAccountsAsync());
+            var stagedSources = new Dictionary<string, CloudSourceState>();
+            async Task<T?> FetchOptionalAsync<T>(string source, Func<Task<T>> call, T? oldValue) where T : class
+            {
+                _optionalSources.TryGetValue(source, out var previous);
+                var result = await CloudFetchContracts.FetchAsync(() => RunGatedAsync(call), oldValue,
+                    previous, _registryDisplayScope == verifiedScope, ct);
+                // Staged only: all metadata and values publish behind P2's final context guard.
+                lock (stagedSources) stagedSources[source] = result.State;
+                return result.Value;
+            }
+            var accountsTask = RunGatedAsync(() => _api.ListPersonalAccountsAsync(ct));
+            var bmsTask = RunGatedAsync(() => _api.ListBusinessManagersAsync(ct));
+            var adAccsTask = RunGatedAsync(() => _api.ListAdAccountsAsync(ct));
             var pagesTask = RunGatedAsync(() => _api.GetPagesSummaryAsync());
-            var alertSumTask = TryFetchGatedAsync(() => _api.GetAlertsSummaryAsync(), _alertSummary ?? new AlertSummaryDto(), "Tóm tắt Cảnh báo");
-            var alertsTask = TryFetchGatedAsync(() => _api.ListAlertsAsync(25), new PagedAlertsDto { Items = _alerts }, "Danh sách Cảnh báo");
+            var alertSumTask = FetchOptionalAsync("alertsSummary", () => _api.GetAlertsSummaryAsync(), _alertSummary);
+            var alertsTask = FetchOptionalAsync("alertsList", () => _api.ListAlertsAsync(25), new PagedAlertsDto { Items = _alerts });
             var cronTask = TryFetchGatedAsync(() => _api.GetAutomationCronStatusAsync(), _cronStatus ?? new AutomationCronStatusDto(), "Trạng thái Cloud Cron");
 
             await Task.WhenAll(accountsTask, bmsTask, adAccsTask, pagesTask, alertSumTask, alertsTask, cronTask);
 
             var metaConnTask = TryFetchGatedAsync(() => _api.ListMetaConnectionsAsync(), new List<MetaConnectionDto>(), "Meta Connections");
-            var healthSumTask = TryFetchGatedAsync(() => _api.GetAccountHealthSummaryAsync(), new HealthSummaryDto(), "Tóm tắt sức khỏe TKQC");
-            var healthRowsTask = TryFetchGatedAsync(() => _api.ListAccountHealthAsync(100), new PagedAccountHealthDto(), "Sức khỏe TKQC");
+            var healthSumTask = FetchOptionalAsync("healthSummary", () => _api.GetAccountHealthSummaryAsync(), _healthSummary);
+            var healthRowsTask = FetchOptionalAsync("healthRows", () => _api.ListAccountHealthAsync(100), new PagedAccountHealthDto { Items = _accountHealthRows });
             var draftsTask = TryFetchGatedAsync(() => _api.ListCampaignDraftsAsync(25), new PagedCampaignDraftsDto(), "Pre-flight Campaign Drafts");
             var telegramTask = TryFetchGatedAsync(() => _api.GetTelegramBotConfigAsync(), new TelegramBotConfigDto(), "Telegram Bot Config");
             var spendSumTask = TryFetchGatedAsync(() => _api.GetSpendSummaryAsync(), new SpendSummaryDto(), "Tổng hợp Chi tiêu");
             var sessionsTask = TryFetchGatedAsync(() => _api.ListMyDeviceSessionsAsync(), new List<DeviceSessionDto>(), "Phiên Thiết bị Cloud");
             var proxyMapTask = TryFetchGatedAsync(() => _api.GetProxyHealthMapAsync(), new Dictionary<string, ProxyCheckResultDto>(), "Bản đồ Live Proxy");
-            var readinessSumTask = TryFetchGatedAsync(() => _api.GetReadinessSummaryAsync(), new ReadinessSummaryDto(), "Tóm tắt Readiness");
-            var readinessBoardTask = TryFetchGatedAsync(() => _api.GetReadinessBoardAsync(200), new ReadinessBoardDto(), "Readiness Board");
+            var readinessSumTask = FetchOptionalAsync("readinessSummary", () => _api.GetReadinessSummaryAsync(), _readinessSummary);
+            var readinessBoardTask = FetchOptionalAsync("readinessBoard", () => _api.GetReadinessBoardAsync(200), _readinessBoard);
             var auditTask = TryFetchGatedAsync(() => _api.ListAuditLogsAsync(1, 50), new PagedResponse<AuditLogEntryDto>(), "Live Audit Logs");
             var pixelsTask = TryFetchGatedAsync(() => _api.ListPixelsAsync(100), new PagedResponse<PixelDto>(), "Meta Pixels");
             var domainSeoTask = TryFetchGatedAsync(() => _api.GetDomainSeoConfigAsync(), new DomainSeoConfigDto(), "Domain & SEO Config");
@@ -1650,17 +1676,21 @@ internal sealed partial class MainWindow : Window
                 pixelsTask, domainSeoTask, retainersTask, teamSumTask, teamMemTask, teamInvTask, quotaTask,
                 playbooksTask, launchAuditTask);
 
-            if (identityToken != _config.GetJwt() || identityBackend != _config.BackendBaseUrl || identityEmail != _config.UserEmail)
-                throw new InvalidOperationException("Phiên đã thay đổi trong khi đồng bộ; không áp dụng dữ liệu cũ.");
+            ct.ThrowIfCancellationRequested();
+            if (!ContextValid() || _currentUser?.Id != verifiedScope.UserId || _currentUser?.Workspace?.Id != verifiedScope.WorkspaceId)
+                throw new OperationCanceledException("Phiên đã thay đổi trong khi đồng bộ; không áp dụng dữ liệu cũ.");
+            foreach (var source in stagedSources) _optionalSources[source.Key] = source.Value;
+            var partial = deferredOptionalFailed != 0 || stagedSources.Values.Any(x => x.Outcome != "success");
+            var optionalExpired = stagedSources.Values.Any(x => x.Outcome == "expired");
             _bms = bmsTask.Result.Items ?? new();
             _adAccounts = adAccsTask.Result.Items ?? new();
             _pagesSummary = pagesTask.Result;
             _alertSummary = alertSumTask.Result;
-            _alerts = alertsTask.Result.Items ?? new();
+            _alerts = alertsTask.Result?.Items ?? new();
             _cronStatus = cronTask.Result;
             _metaConnections = metaConnTask.Result;
             _healthSummary = healthSumTask.Result;
-            _accountHealthRows = healthRowsTask.Result.Items ?? new();
+            _accountHealthRows = healthRowsTask.Result?.Items ?? new();
             _campaignDrafts = draftsTask.Result.Items ?? new();
             _telegramConfig = telegramTask.Result;
             _spendSummary = spendSumTask.Result;
@@ -1684,10 +1714,14 @@ internal sealed partial class MainWindow : Window
             ApplySavedPageHolderOverrides();
             ProvisionAllViaExtensions(silent: true);
 
+            ct.ThrowIfCancellationRequested();
+            if (!ContextValid()) throw new OperationCanceledException("Registry context changed before cache save.");
             try
             {
                 CloudSnapshotCacheStore.Save(new CloudSnapshotPayload
                 {
+                    SchemaVersion = 2, Backend = verifiedScope.Backend,
+                    UserId = verifiedScope.UserId, WorkspaceId = verifiedScope.WorkspaceId,
                     UserEmail = _currentUser?.Email ?? _config.UserEmail,
                     SavedAtUtc = DateTime.UtcNow.ToString("O"),
                     CurrentUser = _currentUser,
@@ -1695,7 +1729,7 @@ internal sealed partial class MainWindow : Window
                     BusinessManagers = _bms,
                     AdAccounts = _adAccounts,
                     PagesSummary = _pagesSummary,
-                    HealthSummary = _healthSummary,
+                    HealthSummary = null, // Optional data is not persisted without its observation metadata.
                     CommunityQuota = _communityQuota,
                     Playbooks = _playbooks,
                 });
@@ -1703,19 +1737,28 @@ internal sealed partial class MainWindow : Window
             catch { }
 
             _isOfflineSnapshotMode = false;
-            _isAuthExpired = false;
+            _isAuthExpired = optionalExpired;
             SetErrorRetryButtonLabel("Thử lại");
-            _lastErrorMessage = null;
-            _errorBanner.Visibility = Visibility.Collapsed;
+            _lastErrorMessage = partial ? "Đã đồng bộ danh sách; một số nguồn tùy chọn chưa tải được. Xem trạng thái từng nguồn và thử lại." : null;
+            _errorBannerText.Text = _lastErrorMessage ?? "";
+            _errorBanner.Visibility = partial ? Visibility.Visible : Visibility.Collapsed;
             _hasLoadedOnce = true;
             _lastSyncedAtLocal = DateTime.Now;
-            AppendLog($"Đồng bộ Cloud xong: {_vias.Count} Via, {_pagesSummary?.Items.Count ?? 0} Fanpage, {_adAccounts.Count} TKQC, {_accountHealthRows.Count} đánh giá sức khỏe, {_alerts.Count} cảnh báo.");
+            AppendLog($"{(partial ? "Đồng bộ danh sách xong, nguồn phụ chưa đầy đủ" : "Đồng bộ Cloud xong")}: {_vias.Count} Via, {_pagesSummary?.Items.Count ?? 0} Fanpage, {_adAccounts.Count} TKQC, {_accountHealthRows.Count} đánh giá sức khỏe, {_alerts.Count} cảnh báo.");
+        }
+        catch (OperationCanceledException)
+        {
+            if (!ContextValid())
+            { ClearCloudIdentityDisplay(); _registryDisplayScope = null; _hasLoadedOnce = false; }
+            AppendLog("Đồng bộ chưa hoàn tất; không ghi bản lưu mới.");
         }
         catch (Exception ex)
         {
-            if (!_hasLoadedOnce || _vias.Count == 0)
+            if (!ContextValid())
+            { ClearCloudIdentityDisplay(); _registryDisplayScope = null; _hasLoadedOnce = false; }
+            if (verifiedScope != null && ContextValid() && (!_hasLoadedOnce || _vias.Count == 0))
             {
-                var fallback = CloudSnapshotCacheStore.Load(_config.UserEmail);
+                var fallback = CloudSnapshotCacheStore.Load(verifiedScope);
                 if (fallback != null)
                 {
                     HydrateFromOfflineSnapshot(fallback);
@@ -1745,6 +1788,7 @@ internal sealed partial class MainWindow : Window
         }
         finally
         {
+            _registrySyncRunning = false;
             SetBusy(false);
             RefreshHeaderAndSidebar();
             _tray?.UpdateMenu(_vias, _queueSnapshot, _currentUser != null);
